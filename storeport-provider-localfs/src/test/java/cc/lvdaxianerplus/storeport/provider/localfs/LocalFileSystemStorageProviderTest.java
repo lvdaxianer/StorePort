@@ -6,12 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
+import cc.lvdaxianerplus.storeport.core.exception.StorageConflictException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidRequestException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StoredObject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -47,8 +50,13 @@ class LocalFileSystemStorageProviderTest {
 
         try (StoredObject object = provider.get(profile, new GetObjectRequest("images/2026/a.txt"))) {
             assertEquals("hello", new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
+            assertEquals("text/plain", object.contentType());
+            assertEquals("codex", object.metadata().get("author"));
         }
 
+        ObjectMetadata metadata = provider.stat(profile, new StatObjectRequest("images/2026/a.txt"));
+        assertEquals("text/plain", metadata.contentType());
+        assertEquals("codex", metadata.metadata().get("author"));
         assertTrue(provider.exists(profile, new ExistsObjectRequest("images/2026/a.txt")));
     }
 
@@ -91,6 +99,37 @@ class LocalFileSystemStorageProviderTest {
         assertFalse(provider.exists(profile, new ExistsObjectRequest("images/delete-me.txt")));
         assertThrows(StorageNotFoundException.class, () ->
             provider.get(profile, new GetObjectRequest("images/delete-me.txt"))
+        );
+    }
+
+    @Test
+    void shouldRejectOverwriteWhenObjectAlreadyExists() {
+        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        StorageProfile profile = StorageProfile.builder()
+            .profileId("local-dev")
+            .providerType("localfs")
+            .bucket("assets")
+            .properties(Map.of("rootDir", tempDir.toString()))
+            .build();
+
+        provider.put(profile, new PutObjectRequest(
+            "images/existing.txt",
+            new ByteArrayInputStream("first".getBytes(StandardCharsets.UTF_8)),
+            5L,
+            "text/plain",
+            Map.of(),
+            true
+        ));
+
+        assertThrows(StorageConflictException.class, () ->
+            provider.put(profile, new PutObjectRequest(
+                "images/existing.txt",
+                new ByteArrayInputStream("second".getBytes(StandardCharsets.UTF_8)),
+                6L,
+                "text/plain",
+                Map.of(),
+                false
+            ))
         );
     }
 }
