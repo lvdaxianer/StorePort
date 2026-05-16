@@ -79,4 +79,17 @@ final class LocalFsPaths {
             }
         }
     }
+
+    /**
+     * 解析对象元数据文件路径。
+     *
+     * @param profile 存储 profile，不能为空
+     * @param objectKey 对象键，不能为空白
+     * @return 元数据文件路径
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    Path metadataPath(StorageProfile profile, String objectKey) {
+        return Path.of(objectPath(profile, objectKey).toString() + ".storeport.meta");
+    }
 }
