@@ -4,11 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import cc.lvdaxianerplus.storeport.core.exception.StorageConflictException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidConfigException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidRequestException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StoredObject;
@@ -56,6 +58,8 @@ public abstract class StorageProviderContract {
 
         try (StoredObject object = context().provider().get(context().validProfile(), new GetObjectRequest(objectKey))) {
             assertEquals("hello", new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
+            assertEquals("text/plain", object.contentType());
+            assertEquals("contract", object.metadata().get("case"));
         }
     }
 
@@ -74,11 +78,14 @@ public abstract class StorageProviderContract {
             new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)),
             5L,
             "text/plain",
-            Map.of(),
+            Map.of("source", "contract"),
             true
         ));
 
-        assertEquals(5L, context().provider().stat(context().validProfile(), new StatObjectRequest(objectKey)).contentLength());
+        ObjectMetadata metadata = context().provider().stat(context().validProfile(), new StatObjectRequest(objectKey));
+        assertEquals(5L, metadata.contentLength());
+        assertEquals("text/plain", metadata.contentType());
+        assertEquals("contract", metadata.metadata().get("source"));
         assertTrue(context().provider().exists(context().validProfile(), new ExistsObjectRequest(objectKey)));
     }
 
@@ -118,6 +125,37 @@ public abstract class StorageProviderContract {
     void shouldRaiseNotFoundForMissingObject() {
         assertThrows(StorageNotFoundException.class, () ->
             context().provider().get(context().validProfile(), new GetObjectRequest(context().keyPrefix() + "/missing.txt"))
+        );
+    }
+
+    /**
+     * 验证禁止覆盖时会返回冲突异常。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectOverwriteWhenDisabled() {
+        String objectKey = context().keyPrefix() + "/overwrite.txt";
+
+        context().provider().put(context().validProfile(), new PutObjectRequest(
+            objectKey,
+            new ByteArrayInputStream("first".getBytes(StandardCharsets.UTF_8)),
+            5L,
+            "text/plain",
+            Map.of(),
+            true
+        ));
+
+        assertThrows(StorageConflictException.class, () ->
+            context().provider().put(context().validProfile(), new PutObjectRequest(
+                objectKey,
+                new ByteArrayInputStream("second".getBytes(StandardCharsets.UTF_8)),
+                6L,
+                "text/plain",
+                Map.of(),
+                false
+            ))
         );
     }
 }
