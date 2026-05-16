@@ -18,15 +18,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 
 /**
@@ -36,6 +39,11 @@ import java.util.Properties;
  * @date 2026-05-16
  */
 public final class LocalFileSystemStorageProvider implements StorageProvider {
+
+    private static final String PROVIDER_TYPE = "localfs";
+    private static final String CONTENT_TYPE_PROPERTY = "contentType";
+    private static final String METADATA_PREFIX = "metadata.";
+    private static final String TEMP_FILE_SUFFIX = ".storeport.tmp";
 
     private final LocalFsPaths paths = new LocalFsPaths();
 
@@ -48,7 +56,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     @Override
     public String getProviderType() {
-        return "localfs";
+        return PROVIDER_TYPE;
     }
 
     /**
@@ -66,12 +74,11 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path metadataPath = paths.metadataPath(profile, request.objectKey());
 
         try {
-            createParentDirectories(targetPath);
-            createParentDirectories(metadataPath);
-            checkOverwritePolicy(request, targetPath);
-            copyContent(request, targetPath);
+            long storedLength = storeContent(request, targetPath, metadataPath);
             writeMetadata(request, metadataPath);
-            return new PutObjectResult(request.objectKey(), null, request.contentLength(), request.contentType());
+            return new PutObjectResult(request.objectKey(), null, storedLength, request.contentType());
+        } catch (FileAlreadyExistsException error) {
+            throw new StorageConflictException("object already exists: " + request.objectKey(), error);
         } catch (AccessDeniedException error) {
             throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
         } catch (IOException error) {
@@ -94,15 +101,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path metadataPath = paths.metadataPath(profile, request.objectKey());
 
         try {
-            ensureObjectExists(targetPath, request.objectKey());
-            StoredObjectMetadata metadata = readMetadata(metadataPath);
-            return new StoredObject(
-                request.objectKey(),
-                Files.newInputStream(targetPath, StandardOpenOption.READ),
-                Files.size(targetPath),
-                metadata.contentType(),
-                metadata.metadata()
-            );
+            return readStoredObject(targetPath, metadataPath, request.objectKey());
         } catch (NoSuchFileException error) {
             throw new StorageNotFoundException("object not found: " + request.objectKey(), error);
         } catch (AccessDeniedException error) {
@@ -149,9 +148,13 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path targetPath = paths.objectPath(profile, request.objectKey());
 
         try {
-            return Files.isRegularFile(targetPath);
+            return findRegularFileAttributes(targetPath).isPresent();
+        } catch (AccessDeniedException error) {
+            throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
         } catch (SecurityException error) {
             throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
+        } catch (IOException error) {
+            throw new StorageOperationException("failed to check object existence: " + request.objectKey(), error);
         }
     }
 
@@ -170,17 +173,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path metadataPath = paths.metadataPath(profile, request.objectKey());
 
         try {
-            ensureObjectExists(targetPath, request.objectKey());
-            FileTime lastModifiedTime = Files.getLastModifiedTime(targetPath);
-            StoredObjectMetadata metadata = readMetadata(metadataPath);
-            return new ObjectMetadata(
-                request.objectKey(),
-                Files.size(targetPath),
-                metadata.contentType(),
-                null,
-                Instant.ofEpochMilli(lastModifiedTime.toMillis()),
-                metadata.metadata()
-            );
+            return readObjectMetadata(targetPath, metadataPath, request.objectKey());
         } catch (NoSuchFileException error) {
             throw new StorageNotFoundException("object not found: " + request.objectKey(), error);
         } catch (AccessDeniedException error) {
@@ -210,20 +203,28 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     }
 
     /**
-     * 校验覆盖策略。
+     * 执行对象内容落盘。
      *
      * @param request 写入请求
      * @param targetPath 目标路径
-     * @throws IOException 文件状态检查失败时抛出
+     * @param metadataPath 元数据路径
+     * @return 实际落盘字节数
+     * @throws IOException 写入失败时抛出
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private void checkOverwritePolicy(PutObjectRequest request, Path targetPath) throws IOException {
-        // 当调用方明确禁止覆盖且目标已存在时，直接返回冲突异常
-        if (!request.overwrite() && Files.exists(targetPath)) {
-            throw new StorageConflictException("object already exists: " + request.objectKey());
-        } else {
-            // 显式保留 else，说明当前请求允许写入
+    private long storeContent(PutObjectRequest request, Path targetPath, Path metadataPath) throws IOException {
+        createParentDirectories(targetPath);
+        createParentDirectories(metadataPath);
+        Path tempPath = createTempPath(targetPath);
+
+        try {
+            long storedLength = copyContent(request, tempPath);
+            moveContent(tempPath, targetPath, request.overwrite());
+            return storedLength;
+        } catch (IOException error) {
+            cleanupTempPath(tempPath, error);
+            throw error;
         }
     }
 
@@ -236,9 +237,58 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @author lvdaxianerplus
      * @date 2026-05-16
      */
-    private void copyContent(PutObjectRequest request, Path targetPath) throws IOException {
-        // 使用替换策略完成写入，后续如需更细粒度覆盖语义再单独扩展
-        Files.copy(request.content(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+    private long copyContent(PutObjectRequest request, Path targetPath) throws IOException {
+        // 允许覆盖时直接复用现有文件路径，保持简单写入语义
+        return Files.copy(request.content(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /**
+     * 创建同目录临时文件路径。
+     *
+     * @param targetPath 目标文件路径
+     * @return 临时文件路径
+     * @throws IOException 创建失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Path createTempPath(Path targetPath) throws IOException {
+        return Files.createTempFile(targetPath.getParent(), targetPath.getFileName().toString(), TEMP_FILE_SUFFIX);
+    }
+
+    /**
+     * 将临时文件移动为最终对象文件。
+     *
+     * @param tempPath 临时文件路径
+     * @param targetPath 目标文件路径
+     * @param overwrite 是否允许覆盖
+     * @throws IOException 移动失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void moveContent(Path tempPath, Path targetPath, boolean overwrite) throws IOException {
+        // 允许覆盖时显式替换现有文件，保持调用方期望的覆盖语义
+        if (overwrite) {
+            Files.move(tempPath, targetPath, StandardCopyOption.REPLACE_EXISTING);
+        } else {
+            // 禁止覆盖时依赖 move 的已存在异常，避免先检查后写入的竞态窗口
+            Files.move(tempPath, targetPath);
+        }
+    }
+
+    /**
+     * 清理失败写入留下的临时文件。
+     *
+     * @param tempPath 临时文件路径
+     * @param originalError 原始异常
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void cleanupTempPath(Path tempPath, IOException originalError) {
+        try {
+            Files.deleteIfExists(tempPath);
+        } catch (IOException cleanupError) {
+            originalError.addSuppressed(cleanupError);
+        }
     }
 
     /**
@@ -251,13 +301,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private void writeMetadata(PutObjectRequest request, Path metadataPath) throws IOException {
-        Properties properties = new Properties();
-        properties.setProperty("contentType", request.contentType() == null ? "" : request.contentType());
-
-        // 将业务元数据逐项持久化，保证后续 get/stat 可以完整恢复
-        for (Map.Entry<String, String> entry : request.metadata().entrySet()) {
-            properties.setProperty("metadata." + entry.getKey(), entry.getValue());
-        }
+        Properties properties = toMetadataProperties(request);
 
         try (OutputStream outputStream = Files.newOutputStream(
             metadataPath,
@@ -270,6 +314,38 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     }
 
     /**
+     * 将写入请求转换为旁路元数据属性。
+     *
+     * @param request 写入请求
+     * @return 可持久化属性对象
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Properties toMetadataProperties(PutObjectRequest request) {
+        Properties properties = new Properties();
+        properties.setProperty(CONTENT_TYPE_PROPERTY, request.contentType() == null ? "" : request.contentType());
+
+        // 将业务元数据逐项持久化，保证后续 get/stat 可以完整恢复
+        for (Map.Entry<String, String> entry : request.metadata().entrySet()) {
+            properties.setProperty(buildMetadataPropertyName(entry.getKey()), entry.getValue());
+        }
+
+        return properties;
+    }
+
+    /**
+     * 构建元数据属性名。
+     *
+     * @param key 元数据键
+     * @return 带前缀的属性名
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private String buildMetadataPropertyName(String key) {
+        return new StringBuilder(METADATA_PREFIX.length() + key.length()).append(METADATA_PREFIX).append(key).toString();
+    }
+
+    /**
      * 读取旁路元数据文件。
      *
      * @param metadataPath 元数据文件路径
@@ -279,28 +355,128 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private StoredObjectMetadata readMetadata(Path metadataPath) throws IOException {
+        Properties properties = loadMetadataProperties(metadataPath);
+        Map<String, String> metadata = extractMetadata(properties);
+        return new StoredObjectMetadata(normalize(properties.getProperty(CONTENT_TYPE_PROPERTY)), Map.copyOf(metadata));
+    }
+
+    /**
+     * 加载旁路元数据属性文件。
+     *
+     * @param metadataPath 元数据文件路径
+     * @return 属性对象
+     * @throws IOException 读取失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Properties loadMetadataProperties(Path metadataPath) throws IOException {
         Properties properties = new Properties();
-        Map<String, String> metadata = new LinkedHashMap<>();
 
         // 元数据文件存在时恢复显式 contentType 和自定义 metadata
         if (Files.exists(metadataPath)) {
             try (InputStream inputStream = Files.newInputStream(metadataPath, StandardOpenOption.READ)) {
                 properties.load(inputStream);
             }
-
-            for (String propertyName : properties.stringPropertyNames()) {
-                // 只提取 metadata 前缀字段，避免污染保留属性
-                if (propertyName.startsWith("metadata.")) {
-                    metadata.put(propertyName.substring("metadata.".length()), properties.getProperty(propertyName));
-                } else {
-                    // 非 metadata 前缀字段交给专用属性读取
-                }
-            }
         } else {
-            // 历史对象或无元数据文件场景返回空元数据，保持向后兼容
+            // 历史对象或无元数据文件场景返回空属性，保持向后兼容
         }
 
-        return new StoredObjectMetadata(normalize(properties.getProperty("contentType")), Map.copyOf(metadata));
+        return properties;
+    }
+
+    /**
+     * 从属性文件中提取业务元数据。
+     *
+     * @param properties 属性对象
+     * @return 用户元数据映射
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Map<String, String> extractMetadata(Properties properties) {
+        Map<String, String> metadata = new LinkedHashMap<>();
+
+        for (String propertyName : properties.stringPropertyNames()) {
+            // 只提取 metadata 前缀字段，避免污染保留属性
+            if (propertyName.startsWith(METADATA_PREFIX)) {
+                metadata.put(propertyName.substring(METADATA_PREFIX.length()), properties.getProperty(propertyName));
+            } else {
+                // 非 metadata 前缀字段交给专用属性读取
+            }
+        }
+
+        return metadata;
+    }
+
+    /**
+     * 构建读取结果对象。
+     *
+     * @param targetPath 对象文件路径
+     * @param metadataPath 元数据文件路径
+     * @param objectKey 对象键
+     * @return 存储对象结果
+     * @throws IOException 读取失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StoredObject readStoredObject(Path targetPath, Path metadataPath, String objectKey) throws IOException {
+        ensureObjectExists(targetPath, objectKey);
+        StoredObjectMetadata metadata = readMetadata(metadataPath);
+        return new StoredObject(
+            objectKey,
+            Files.newInputStream(targetPath, StandardOpenOption.READ),
+            Files.size(targetPath),
+            metadata.contentType(),
+            metadata.metadata()
+        );
+    }
+
+    /**
+     * 构建对象元数据结果。
+     *
+     * @param targetPath 对象文件路径
+     * @param metadataPath 元数据文件路径
+     * @param objectKey 对象键
+     * @return 对象元数据
+     * @throws IOException 读取失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private ObjectMetadata readObjectMetadata(Path targetPath, Path metadataPath, String objectKey) throws IOException {
+        ensureObjectExists(targetPath, objectKey);
+        FileTime lastModifiedTime = Files.getLastModifiedTime(targetPath);
+        StoredObjectMetadata metadata = readMetadata(metadataPath);
+        return new ObjectMetadata(
+            objectKey,
+            Files.size(targetPath),
+            metadata.contentType(),
+            null,
+            Instant.ofEpochMilli(lastModifiedTime.toMillis()),
+            metadata.metadata()
+        );
+    }
+
+    /**
+     * 查询目标路径是否存在普通文件属性。
+     *
+     * @param targetPath 目标路径
+     * @return 命中普通文件时返回属性，否则返回空
+     * @throws IOException 属性读取失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Optional<BasicFileAttributes> findRegularFileAttributes(Path targetPath) throws IOException {
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(targetPath, BasicFileAttributes.class);
+
+            // 只有普通文件才符合对象存储语义，其余文件类型统一视为缺失
+            if (attributes.isRegularFile()) {
+                return Optional.of(attributes);
+            } else {
+                return Optional.empty();
+            }
+        } catch (NoSuchFileException error) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -313,8 +489,10 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private void ensureObjectExists(Path targetPath, String objectKey) throws IOException {
-        // 使用 readAttributes 读取真实文件属性，避免 Files.exists 将权限问题误判为不存在
-        if (!Files.readAttributes(targetPath, java.nio.file.attribute.BasicFileAttributes.class).isRegularFile()) {
+        Optional<BasicFileAttributes> attributes = findRegularFileAttributes(targetPath);
+
+        // 使用真实文件属性判断存在性，避免 Files.exists 将权限问题误判为不存在
+        if (attributes.isEmpty()) {
             throw new StorageNotFoundException("object not found: " + objectKey);
         } else {
             // 文件存在且类型正确，允许继续处理

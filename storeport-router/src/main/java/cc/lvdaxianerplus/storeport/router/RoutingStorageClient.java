@@ -11,6 +11,7 @@ import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
 import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StoredObject;
+import java.util.Objects;
 
 /**
  * 基于 router 和 profileResolver 的默认客户端实现。
@@ -32,8 +33,8 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-16
      */
     public RoutingStorageClient(StorageRouter router, StorageProfileResolver profileResolver) {
-        this.router = router;
-        this.profileResolver = profileResolver;
+        this.router = requireRouter(router);
+        this.profileResolver = requireProfileResolver(profileResolver);
     }
 
     /**
@@ -47,7 +48,8 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public PutObjectResult put(StorageProfile profile, PutObjectRequest request) {
-        return router.route(profile).put(profile, request);
+        StorageProfile checkedProfile = requireProfile(profile);
+        return router.route(checkedProfile).put(checkedProfile, requirePutRequest(request));
     }
 
     /**
@@ -61,7 +63,7 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public PutObjectResult put(String profileId, PutObjectRequest request) {
-        return put(profileResolver.resolve(profileId), request);
+        return put(resolveProfile(profileId), request);
     }
 
     /**
@@ -75,7 +77,8 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public StoredObject get(StorageProfile profile, GetObjectRequest request) {
-        return router.route(profile).get(profile, request);
+        StorageProfile checkedProfile = requireProfile(profile);
+        return router.route(checkedProfile).get(checkedProfile, requireGetRequest(request));
     }
 
     /**
@@ -89,7 +92,7 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public StoredObject get(String profileId, GetObjectRequest request) {
-        return get(profileResolver.resolve(profileId), request);
+        return get(resolveProfile(profileId), request);
     }
 
     /**
@@ -102,7 +105,8 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public void delete(StorageProfile profile, DeleteObjectRequest request) {
-        router.route(profile).delete(profile, request);
+        StorageProfile checkedProfile = requireProfile(profile);
+        router.route(checkedProfile).delete(checkedProfile, requireDeleteRequest(request));
     }
 
     /**
@@ -115,7 +119,7 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public void delete(String profileId, DeleteObjectRequest request) {
-        delete(profileResolver.resolve(profileId), request);
+        delete(resolveProfile(profileId), request);
     }
 
     /**
@@ -129,7 +133,8 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public boolean exists(StorageProfile profile, ExistsObjectRequest request) {
-        return router.route(profile).exists(profile, request);
+        StorageProfile checkedProfile = requireProfile(profile);
+        return router.route(checkedProfile).exists(checkedProfile, requireExistsRequest(request));
     }
 
     /**
@@ -143,7 +148,7 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public boolean exists(String profileId, ExistsObjectRequest request) {
-        return exists(profileResolver.resolve(profileId), request);
+        return exists(resolveProfile(profileId), request);
     }
 
     /**
@@ -157,7 +162,8 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public ObjectMetadata stat(StorageProfile profile, StatObjectRequest request) {
-        return router.route(profile).stat(profile, request);
+        StorageProfile checkedProfile = requireProfile(profile);
+        return router.route(checkedProfile).stat(checkedProfile, requireStatRequest(request));
     }
 
     /**
@@ -171,6 +177,114 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public ObjectMetadata stat(String profileId, StatObjectRequest request) {
-        return stat(profileResolver.resolve(profileId), request);
+        return stat(resolveProfile(profileId), request);
+    }
+
+    /**
+     * 解析 profileId 对应的 profile。
+     *
+     * @param profileId profile 标识
+     * @return 非空 profile
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProfile resolveProfile(String profileId) {
+        return requireProfile(profileResolver.resolve(profileId));
+    }
+
+    /**
+     * 校验路由器不能为空。
+     *
+     * @param router 存储路由器
+     * @return 原始路由器
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageRouter requireRouter(StorageRouter router) {
+        return Objects.requireNonNull(router, "router must not be null");
+    }
+
+    /**
+     * 校验 profile 解析器不能为空。
+     *
+     * @param profileResolver profile 解析器
+     * @return 原始解析器
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProfileResolver requireProfileResolver(StorageProfileResolver profileResolver) {
+        return Objects.requireNonNull(profileResolver, "profileResolver must not be null");
+    }
+
+    /**
+     * 校验 profile 不能为空。
+     *
+     * @param profile 存储 profile
+     * @return 原始 profile
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProfile requireProfile(StorageProfile profile) {
+        return Objects.requireNonNull(profile, "profile must not be null");
+    }
+
+    /**
+     * 校验写入请求不能为空。
+     *
+     * @param request 写入请求
+     * @return 原始写入请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private PutObjectRequest requirePutRequest(PutObjectRequest request) {
+        return Objects.requireNonNull(request, "request must not be null");
+    }
+
+    /**
+     * 校验读取请求不能为空。
+     *
+     * @param request 读取请求
+     * @return 原始读取请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private GetObjectRequest requireGetRequest(GetObjectRequest request) {
+        return Objects.requireNonNull(request, "request must not be null");
+    }
+
+    /**
+     * 校验删除请求不能为空。
+     *
+     * @param request 删除请求
+     * @return 原始删除请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private DeleteObjectRequest requireDeleteRequest(DeleteObjectRequest request) {
+        return Objects.requireNonNull(request, "request must not be null");
+    }
+
+    /**
+     * 校验存在性请求不能为空。
+     *
+     * @param request 存在性请求
+     * @return 原始存在性请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private ExistsObjectRequest requireExistsRequest(ExistsObjectRequest request) {
+        return Objects.requireNonNull(request, "request must not be null");
+    }
+
+    /**
+     * 校验元数据请求不能为空。
+     *
+     * @param request 元数据请求
+     * @return 原始元数据请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StatObjectRequest requireStatRequest(StatObjectRequest request) {
+        return Objects.requireNonNull(request, "request must not be null");
     }
 }

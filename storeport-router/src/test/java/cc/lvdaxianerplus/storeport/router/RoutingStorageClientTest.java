@@ -16,23 +16,38 @@ import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
 import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StoredObject;
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
+/**
+ * RoutingStorageClient 测试。
+ *
+ * @author lvdaxianerplus
+ * @date 2026-05-17
+ */
 class RoutingStorageClientTest {
 
+    private static final String PROFILE_ID = "local-dev";
+    private static final String PROVIDER_TYPE = "stub";
+    private static final String BUCKET = "assets";
+    private static final String OBJECT_KEY = "a.txt";
+    private static final String CONTENT_TYPE_TEXT = "text/plain";
+
+    /**
+     * 验证可通过 profileId 完成路由。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
     @Test
     void shouldRouteByProfileId() {
-        StorageProfile profile = StorageProfile.builder()
-            .profileId("local-dev")
-            .providerType("stub")
-            .bucket("assets")
-            .build();
+        StorageProfile profile = createProfile(PROFILE_ID, PROVIDER_TYPE);
 
         RoutingStorageClient client = new RoutingStorageClient(
             new DefaultStorageRouter(Map.of("stub", new StubProvider())),
             profileId -> {
-                if ("local-dev".equals(profileId)) {
+                if (PROFILE_ID.equals(profileId)) {
                     return profile;
                 } else {
                     throw new StorageProfileNotFoundException("profile not found: " + profileId);
@@ -40,58 +55,149 @@ class RoutingStorageClientTest {
             }
         );
 
-        PutObjectResult result = client.put("local-dev", new PutObjectRequest(
-            "a.txt",
-            new ByteArrayInputStream(new byte[] {1}),
-            1L,
-            "text/plain",
-            Map.of(),
-            true
-        ));
+        PutObjectResult result = client.put(PROFILE_ID, createTextRequest(OBJECT_KEY, "x", true));
 
-        assertEquals("a.txt", result.objectKey());
+        assertEquals(OBJECT_KEY, result.objectKey());
     }
 
+    /**
+     * 验证未知 providerType 会抛出配置异常。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
     @Test
     void shouldRejectUnknownProviderType() {
-        StorageProfile profile = StorageProfile.builder()
-            .profileId("broken")
-            .providerType("missing")
-            .bucket("assets")
-            .build();
+        StorageProfile profile = createProfile("broken", "missing");
 
         RoutingStorageClient client = new RoutingStorageClient(new DefaultStorageRouter(Map.of()), profileId -> profile);
 
         assertThrows(StorageInvalidConfigException.class, () ->
-            client.exists(profile, new ExistsObjectRequest("a.txt"))
+            client.exists(profile, new ExistsObjectRequest(OBJECT_KEY))
         );
     }
 
+    /**
+     * 构建测试 profile。
+     *
+     * @param profileId profile 标识
+     * @param providerType provider 类型
+     * @return 测试 profile
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProfile createProfile(String profileId, String providerType) {
+        return StorageProfile.builder()
+            .profileId(profileId)
+            .providerType(providerType)
+            .bucket(BUCKET)
+            .build();
+    }
+
+    /**
+     * 构建文本写入请求。
+     *
+     * @param objectKey 对象键
+     * @param content 文本内容
+     * @param overwrite 是否允许覆盖
+     * @return 写入请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private PutObjectRequest createTextRequest(String objectKey, String content, boolean overwrite) {
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        return new PutObjectRequest(
+            objectKey,
+            new ByteArrayInputStream(bytes),
+            bytes.length,
+            CONTENT_TYPE_TEXT,
+            Map.of(),
+            overwrite
+        );
+    }
+
+    /**
+     * 路由测试使用的 stub provider。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
     private static final class StubProvider implements StorageProvider {
+        /**
+         * 返回 provider 类型。
+         *
+         * @return provider 类型
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
         @Override
         public String getProviderType() {
-            return "stub";
+            return PROVIDER_TYPE;
         }
 
+        /**
+         * 返回基于请求的写入结果。
+         *
+         * @param profile 存储 profile
+         * @param request 写入请求
+         * @return 写入结果
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
         @Override
         public PutObjectResult put(StorageProfile profile, PutObjectRequest request) {
             return new PutObjectResult(request.objectKey(), null, request.contentLength(), request.contentType());
         }
 
+        /**
+         * 当前测试不覆盖读取路径。
+         *
+         * @param profile 存储 profile
+         * @param request 读取请求
+         * @return 不返回结果
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
         @Override
         public StoredObject get(StorageProfile profile, GetObjectRequest request) {
             throw new UnsupportedOperationException();
         }
 
+        /**
+         * 删除接口在当前测试中不做处理。
+         *
+         * @param profile 存储 profile
+         * @param request 删除请求
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
         @Override
         public void delete(StorageProfile profile, DeleteObjectRequest request) {
         }
 
+        /**
+         * 存在性检查固定返回 false。
+         *
+         * @param profile 存储 profile
+         * @param request 存在性请求
+         * @return 固定 false
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
         @Override
         public boolean exists(StorageProfile profile, ExistsObjectRequest request) {
             return false;
         }
 
+        /**
+         * 当前测试不覆盖元数据路径。
+         *
+         * @param profile 存储 profile
+         * @param request 元数据请求
+         * @return 不返回结果
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
         @Override
         public ObjectMetadata stat(StorageProfile profile, StatObjectRequest request) {
             throw new UnsupportedOperationException();

@@ -27,6 +27,12 @@ import org.junit.jupiter.api.Test;
  */
 public abstract class StorageProviderContract {
 
+    private static final String TEXT_PLAIN = "text/plain";
+    private static final String CONTENT_HELLO = "hello";
+    private static final String CONTENT_FIRST = "first";
+    private static final String CONTENT_SECOND = "second";
+    private static final String CONTRACT_VALUE = "contract";
+
     /**
      * 获取测试上下文。
      *
@@ -47,19 +53,12 @@ public abstract class StorageProviderContract {
     void shouldUploadAndDownloadObject() throws Exception {
         String objectKey = context().keyPrefix() + "/upload-download.txt";
 
-        context().provider().put(context().validProfile(), new PutObjectRequest(
-            objectKey,
-            new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)),
-            5L,
-            "text/plain",
-            Map.of("case", "contract"),
-            true
-        ));
+        putTextObject(objectKey, CONTENT_HELLO, Map.of("case", CONTRACT_VALUE), true);
 
         try (StoredObject object = context().provider().get(context().validProfile(), new GetObjectRequest(objectKey))) {
-            assertEquals("hello", new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
-            assertEquals("text/plain", object.contentType());
-            assertEquals("contract", object.metadata().get("case"));
+            assertEquals(CONTENT_HELLO, new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
+            assertEquals(TEXT_PLAIN, object.contentType());
+            assertEquals(CONTRACT_VALUE, object.metadata().get("case"));
         }
     }
 
@@ -73,19 +72,12 @@ public abstract class StorageProviderContract {
     void shouldStatUploadedObject() {
         String objectKey = context().keyPrefix() + "/stat.txt";
 
-        context().provider().put(context().validProfile(), new PutObjectRequest(
-            objectKey,
-            new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)),
-            5L,
-            "text/plain",
-            Map.of("source", "contract"),
-            true
-        ));
+        putTextObject(objectKey, CONTENT_HELLO, Map.of("source", CONTRACT_VALUE), true);
 
         ObjectMetadata metadata = context().provider().stat(context().validProfile(), new StatObjectRequest(objectKey));
-        assertEquals(5L, metadata.contentLength());
-        assertEquals("text/plain", metadata.contentType());
-        assertEquals("contract", metadata.metadata().get("source"));
+        assertEquals(contentLength(CONTENT_HELLO), metadata.contentLength());
+        assertEquals(TEXT_PLAIN, metadata.contentType());
+        assertEquals(CONTRACT_VALUE, metadata.metadata().get("source"));
         assertTrue(context().provider().exists(context().validProfile(), new ExistsObjectRequest(objectKey)));
     }
 
@@ -138,24 +130,64 @@ public abstract class StorageProviderContract {
     void shouldRejectOverwriteWhenDisabled() {
         String objectKey = context().keyPrefix() + "/overwrite.txt";
 
-        context().provider().put(context().validProfile(), new PutObjectRequest(
-            objectKey,
-            new ByteArrayInputStream("first".getBytes(StandardCharsets.UTF_8)),
-            5L,
-            "text/plain",
-            Map.of(),
-            true
-        ));
+        putTextObject(objectKey, CONTENT_FIRST, Map.of(), true);
 
         assertThrows(StorageConflictException.class, () ->
-            context().provider().put(context().validProfile(), new PutObjectRequest(
-                objectKey,
-                new ByteArrayInputStream("second".getBytes(StandardCharsets.UTF_8)),
-                6L,
-                "text/plain",
-                Map.of(),
-                false
-            ))
+            putTextObject(objectKey, CONTENT_SECOND, Map.of(), false)
         );
+    }
+
+    /**
+     * 执行文本对象写入。
+     *
+     * @param objectKey 对象键
+     * @param content 文本内容
+     * @param metadata 元数据
+     * @param overwrite 是否允许覆盖
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void putTextObject(String objectKey, String content, Map<String, String> metadata, boolean overwrite) {
+        context().provider().put(context().validProfile(), createTextRequest(objectKey, content, metadata, overwrite));
+    }
+
+    /**
+     * 构建文本写入请求。
+     *
+     * @param objectKey 对象键
+     * @param content 文本内容
+     * @param metadata 元数据
+     * @param overwrite 是否允许覆盖
+     * @return 写入请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private PutObjectRequest createTextRequest(
+        String objectKey,
+        String content,
+        Map<String, String> metadata,
+        boolean overwrite
+    ) {
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        return new PutObjectRequest(
+            objectKey,
+            new ByteArrayInputStream(bytes),
+            bytes.length,
+            TEXT_PLAIN,
+            metadata,
+            overwrite
+        );
+    }
+
+    /**
+     * 计算文本 UTF-8 字节长度。
+     *
+     * @param content 文本内容
+     * @return 字节长度
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private long contentLength(String content) {
+        return content.getBytes(StandardCharsets.UTF_8).length;
     }
 }

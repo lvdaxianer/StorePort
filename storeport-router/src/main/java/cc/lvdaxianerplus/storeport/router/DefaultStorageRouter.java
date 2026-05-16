@@ -4,6 +4,7 @@ import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProvider;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidConfigException;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 默认存储路由器，通过 providerType 查找已注册 provider。
@@ -12,6 +13,8 @@ import java.util.Map;
  * @date 2026-05-16
  */
 public final class DefaultStorageRouter implements StorageRouter {
+
+    private static final String MISSING_PROVIDER_MESSAGE = "no provider registered for type: ";
 
     private final Map<String, StorageProvider> providers;
 
@@ -23,7 +26,7 @@ public final class DefaultStorageRouter implements StorageRouter {
      * @date 2026-05-16
      */
     public DefaultStorageRouter(Map<String, StorageProvider> providers) {
-        this.providers = Map.copyOf(providers);
+        this.providers = Map.copyOf(Objects.requireNonNull(providers, "providers must not be null"));
     }
 
     /**
@@ -36,11 +39,12 @@ public final class DefaultStorageRouter implements StorageRouter {
      */
     @Override
     public StorageProvider route(StorageProfile profile) {
-        StorageProvider provider = providers.get(profile.providerType());
+        StorageProfile checkedProfile = Objects.requireNonNull(profile, "profile must not be null");
+        StorageProvider provider = providers.get(checkedProfile.providerType());
 
         // 当 providerType 未注册时直接失败，避免调用链继续下沉
         if (provider == null) {
-            throw new StorageInvalidConfigException("no provider registered for type: " + profile.providerType());
+            throw new StorageInvalidConfigException(MISSING_PROVIDER_MESSAGE + checkedProfile.providerType());
         } else {
             return provider;
         }

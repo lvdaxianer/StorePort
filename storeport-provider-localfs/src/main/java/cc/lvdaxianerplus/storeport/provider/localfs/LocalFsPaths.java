@@ -4,6 +4,7 @@ import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidConfigException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidRequestException;
 import java.nio.file.Path;
+import java.util.Objects;
 
 /**
  * 本地文件系统路径解析器，负责生成并校验 provider 使用的文件路径。
@@ -12,6 +13,9 @@ import java.nio.file.Path;
  * @date 2026-05-16
  */
 final class LocalFsPaths {
+
+    private static final String ROOT_DIR_PROPERTY = "rootDir";
+    private static final String METADATA_SUFFIX = ".storeport.meta";
 
     /**
      * 解析根目录。
@@ -22,11 +26,11 @@ final class LocalFsPaths {
      * @date 2026-05-16
      */
     Path rootDirectory(StorageProfile profile) {
-        String rootDir = profile.properties().get("rootDir");
+        String rootDir = requireProfile(profile).properties().get(ROOT_DIR_PROPERTY);
 
         // 校验 rootDir 配置是否存在，避免 provider 落到未知位置
         if (rootDir == null || rootDir.isBlank()) {
-            throw new StorageInvalidConfigException("localfs profile requires properties.rootDir");
+            throw new StorageInvalidConfigException("localfs profile requires properties." + ROOT_DIR_PROPERTY);
         } else {
             return Path.of(rootDir).normalize();
         }
@@ -41,8 +45,9 @@ final class LocalFsPaths {
      * @date 2026-05-16
      */
     Path bucketDirectory(StorageProfile profile) {
-        Path rootDirectory = rootDirectory(profile);
-        Path bucketDirectory = rootDirectory.resolve(profile.bucket()).normalize();
+        StorageProfile checkedProfile = requireProfile(profile);
+        Path rootDirectory = rootDirectory(checkedProfile);
+        Path bucketDirectory = rootDirectory.resolve(checkedProfile.bucket()).normalize();
 
         // 校验 bucket 目录仍在根目录下，避免配置导致路径越界
         if (!bucketDirectory.startsWith(rootDirectory)) {
@@ -62,7 +67,7 @@ final class LocalFsPaths {
      * @date 2026-05-16
      */
     Path objectPath(StorageProfile profile, String objectKey) {
-        Path keyPath = Path.of(objectKey);
+        Path keyPath = Path.of(requireObjectKey(objectKey));
         Path bucketDirectory = bucketDirectory(profile);
 
         // 禁止绝对路径，避免请求直接访问主机任意路径
@@ -90,6 +95,30 @@ final class LocalFsPaths {
      * @date 2026-05-17
      */
     Path metadataPath(StorageProfile profile, String objectKey) {
-        return Path.of(objectPath(profile, objectKey).toString() + ".storeport.meta");
+        return Path.of(objectPath(profile, objectKey).toString() + METADATA_SUFFIX);
+    }
+
+    /**
+     * 校验 profile 不能为空。
+     *
+     * @param profile 存储 profile
+     * @return 原始 profile
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProfile requireProfile(StorageProfile profile) {
+        return Objects.requireNonNull(profile, "profile must not be null");
+    }
+
+    /**
+     * 校验对象键不能为空。
+     *
+     * @param objectKey 对象键
+     * @return 原始对象键
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private String requireObjectKey(String objectKey) {
+        return Objects.requireNonNull(objectKey, "objectKey must not be null");
     }
 }
