@@ -57,6 +57,36 @@ class RoutingStorageClientTest {
     }
 
     /**
+     * 验证构造器会拒绝空 router。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullRouter() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            new RoutingStorageClient(null, profileId -> createProfile(PROFILE_ID, PROVIDER_TYPE))
+        );
+
+        assertEquals("router must not be null", error.getMessage());
+    }
+
+    /**
+     * 验证构造器会拒绝空 profileResolver。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullProfileResolver() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            new RoutingStorageClient(new DefaultStorageRouter(Map.of(PROVIDER_TYPE, new StubProvider())), null)
+        );
+
+        assertEquals("profileResolver must not be null", error.getMessage());
+    }
+
+    /**
      * 验证未知 providerType 会抛出配置异常。
      *
      * @author lvdaxianerplus
@@ -70,6 +100,26 @@ class RoutingStorageClientTest {
         assertThrows(StorageInvalidConfigException.class, () ->
             client.exists(profile, new ExistsObjectRequest(OBJECT_KEY))
         );
+    }
+
+    /**
+     * 验证显式 profile 为空时会优先触发参数校验。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullProfileBeforeRoutingProvider() {
+        RoutingStorageClient client = createClient(
+            Map.of(PROVIDER_TYPE, new StubProvider()),
+            profileId -> createProfile(PROFILE_ID, PROVIDER_TYPE)
+        );
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            client.exists((StorageProfile) null, new ExistsObjectRequest(OBJECT_KEY))
+        );
+
+        assertEquals("profile must not be null", error.getMessage());
     }
 
     /**
