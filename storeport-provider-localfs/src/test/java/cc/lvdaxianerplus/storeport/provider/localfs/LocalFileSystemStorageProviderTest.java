@@ -26,6 +26,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -59,10 +61,12 @@ class LocalFileSystemStorageProviderTest {
         LocalFileSystemStorageProvider provider = provider();
         StorageProfile profile = createProfile();
         String objectKey = "images/2026/a.txt";
+        String expectedEtag = sha256Hex("hello");
 
         PutObjectResult result = provider.put(profile, createTextRequest(objectKey, "hello", Map.of("author", "codex"), true));
 
         assertEquals(5L, result.contentLength());
+        assertEquals(expectedEtag, result.etag());
 
         try (StoredObject object = provider.get(profile, new GetObjectRequest(objectKey))) {
             assertEquals("hello", new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
@@ -72,6 +76,7 @@ class LocalFileSystemStorageProviderTest {
 
         ObjectMetadata metadata = provider.stat(profile, new StatObjectRequest(objectKey));
         assertEquals(CONTENT_TYPE_TEXT, metadata.contentType());
+        assertEquals(expectedEtag, metadata.etag());
         assertEquals("codex", metadata.metadata().get("author"));
         assertTrue(provider.exists(profile, new ExistsObjectRequest(objectKey)));
     }
@@ -289,6 +294,7 @@ class LocalFileSystemStorageProviderTest {
     void shouldReturnActualStoredLength() {
         LocalFileSystemStorageProvider provider = provider();
         StorageProfile profile = createProfile();
+        String expectedEtag = sha256Hex("hello");
 
         PutObjectResult result = provider.put(profile, new PutObjectRequest(
             "images/actual-length.txt",
@@ -300,6 +306,7 @@ class LocalFileSystemStorageProviderTest {
         ));
 
         assertEquals(5L, result.contentLength());
+        assertEquals(expectedEtag, result.etag());
     }
 
     /**
@@ -497,6 +504,30 @@ class LocalFileSystemStorageProviderTest {
             metadata,
             overwrite
         );
+    }
+
+    /**
+     * 计算文本内容的 SHA-256 etag。
+     *
+     * @param content 文本内容
+     * @return 十六进制摘要
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private String sha256Hex(String content) {
+        try {
+            MessageDigest messageDigest = MessageDigest.getInstance("SHA-256");
+            byte[] digest = messageDigest.digest(content.getBytes(StandardCharsets.UTF_8));
+            StringBuilder builder = new StringBuilder(digest.length * 2);
+
+            for (byte value : digest) {
+                builder.append(String.format("%02x", value));
+            }
+
+            return builder.toString();
+        } catch (NoSuchAlgorithmException error) {
+            throw new AssertionError(error);
+        }
     }
 
     /**

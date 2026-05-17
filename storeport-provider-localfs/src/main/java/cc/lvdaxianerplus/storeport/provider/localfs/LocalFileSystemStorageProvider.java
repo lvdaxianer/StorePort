@@ -31,6 +31,9 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -47,8 +50,10 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
 
     private static final String PROVIDER_TYPE = "localfs";
     private static final String CONTENT_TYPE_PROPERTY = "contentType";
+    private static final String ETAG_PROPERTY = "etag";
     private static final String METADATA_PREFIX = "metadata.";
     private static final String TEMP_FILE_SUFFIX = ".storeport.tmp";
+    private static final String ETAG_ALGORITHM = "SHA-256";
 
     private final LocalFsPaths paths = new LocalFsPaths();
 
@@ -81,10 +86,15 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         ExistingObjectBackup backup = prepareBackupForWrite(targetPath, metadataPath, checkedRequest);
 
         try {
-            long storedLength = storeContent(checkedRequest, targetPath, metadataPath);
-            writeMetadata(checkedRequest, metadataPath);
+            StoredContent storedContent = storeContent(checkedRequest, targetPath, metadataPath);
+            writeMetadata(checkedRequest, metadataPath, storedContent.etag());
             cleanupBackup(backup);
-            return new PutObjectResult(checkedRequest.objectKey(), null, storedLength, checkedRequest.contentType());
+            return new PutObjectResult(
+                checkedRequest.objectKey(),
+                storedContent.etag(),
+                storedContent.contentLength(),
+                checkedRequest.contentType()
+            );
         } catch (FileAlreadyExistsException error) {
             throw new StorageConflictException("object already exists: " + checkedRequest.objectKey(), error);
         } catch (AccessDeniedException error) {
@@ -304,20 +314,20 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @param request 写入请求
      * @param targetPath 目标路径
      * @param metadataPath 元数据路径
-     * @return 实际落盘字节数
+     * @return 实际落盘结果
      * @throws IOException 写入失败时抛出
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private long storeContent(PutObjectRequest request, Path targetPath, Path metadataPath) throws IOException {
+    private StoredContent storeContent(PutObjectRequest request, Path targetPath, Path metadataPath) throws IOException {
         createParentDirectories(targetPath);
         createParentDirectories(metadataPath);
         Path tempPath = createTempPath(targetPath);
 
         try {
-            long storedLength = copyContent(request, tempPath);
+            StoredContent storedContent = copyContent(request, tempPath);
             moveContent(tempPath, targetPath, request.overwrite());
-            return storedLength;
+            return storedContent;
         } catch (IOException error) {
             cleanupTempPath(tempPath, error);
             throw error;
@@ -329,13 +339,19 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      *
      * @param request 写入请求
      * @param targetPath 目标文件路径
+     * @return 实际落盘结果
      * @throws IOException 复制失败时抛出
      * @author lvdaxianerplus
      * @date 2026-05-16
      */
-    private long copyContent(PutObjectRequest request, Path targetPath) throws IOException {
-        // 允许覆盖时直接复用现有文件路径，保持简单写入语义
-        return Files.copy(request.content(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+    private StoredContent copyContent(PutObjectRequest request, Path targetPath) throws IOException {
+        MessageDigest messageDigest = createEtagDigest();
+
+        // 复制内容时同步计算 etag，避免写入完成后再次读取文件计算摘要。
+        try (DigestInputStream digestInputStream = new DigestInputStream(request.content(), messageDigest)) {
+            long storedLength = Files.copy(digestInputStream, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            return new StoredContent(storedLength, toHex(messageDigest.digest()));
+        }
     }
 
     /**
@@ -392,13 +408,14 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      *
      * @param request 写入请求
      * @param metadataPath 元数据文件路径
+     * @param etag 内容摘要
      * @throws IOException 写入失败时抛出
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private void writeMetadata(PutObjectRequest request, Path metadataPath) throws IOException {
+    private void writeMetadata(PutObjectRequest request, Path metadataPath, String etag) throws IOException {
         ensureRegularFilePath(metadataPath);
-        Properties properties = toMetadataProperties(request);
+        Properties properties = toMetadataProperties(request, etag);
 
         try (OutputStream outputStream = Files.newOutputStream(
             metadataPath,
@@ -414,13 +431,15 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * 将写入请求转换为旁路元数据属性。
      *
      * @param request 写入请求
+     * @param etag 内容摘要
      * @return 可持久化属性对象
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private Properties toMetadataProperties(PutObjectRequest request) {
+    private Properties toMetadataProperties(PutObjectRequest request, String etag) {
         Properties properties = new Properties();
         properties.setProperty(CONTENT_TYPE_PROPERTY, request.contentType() == null ? "" : request.contentType());
+        properties.setProperty(ETAG_PROPERTY, etag);
 
         // 将业务元数据逐项持久化，保证后续 get/stat 可以完整恢复
         for (Map.Entry<String, String> entry : request.metadata().entrySet()) {
@@ -455,7 +474,11 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         ensureRegularFilePath(metadataPath);
         Properties properties = loadMetadataProperties(metadataPath);
         Map<String, String> metadata = extractMetadata(properties);
-        return new StoredObjectMetadata(normalizeOptionalText(properties.getProperty(CONTENT_TYPE_PROPERTY)), immutableStringMap(metadata));
+        return new StoredObjectMetadata(
+            normalizeOptionalText(properties.getProperty(CONTENT_TYPE_PROPERTY)),
+            normalizeOptionalText(properties.getProperty(ETAG_PROPERTY)),
+            immutableStringMap(metadata)
+        );
     }
 
     /**
@@ -543,7 +566,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
             objectKey,
             contentLength,
             metadata.contentType(),
-            null,
+            metadata.etag(),
             Instant.ofEpochMilli(lastModifiedTime.toMillis()),
             metadata.metadata()
         );
@@ -675,6 +698,39 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     ) throws IOException {
         InputStream inputStream = Files.newInputStream(targetPath, StandardOpenOption.READ);
         return new StoredObject(objectKey, inputStream, contentLength, metadata.contentType(), metadata.metadata());
+    }
+
+    /**
+     * 创建用于计算 etag 的摘要器。
+     *
+     * @return SHA-256 摘要器
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private MessageDigest createEtagDigest() {
+        try {
+            return MessageDigest.getInstance(ETAG_ALGORITHM);
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException("missing digest algorithm: " + ETAG_ALGORITHM, error);
+        }
+    }
+
+    /**
+     * 将摘要字节转换为十六进制字符串。
+     *
+     * @param digest 摘要字节
+     * @return 十六进制摘要
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private String toHex(byte[] digest) {
+        StringBuilder builder = new StringBuilder(digest.length * 2);
+
+        for (byte value : digest) {
+            builder.append(String.format("%02x", value));
+        }
+
+        return builder.toString();
     }
 
     /**
@@ -866,11 +922,23 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * 旁路元数据读取结果。
      *
      * @param contentType 内容类型
+     * @param etag 内容摘要
      * @param metadata 元数据集合
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private record StoredObjectMetadata(String contentType, Map<String, String> metadata) {
+    private record StoredObjectMetadata(String contentType, String etag, Map<String, String> metadata) {
+    }
+
+    /**
+     * 对象内容落盘结果。
+     *
+     * @param contentLength 实际落盘长度
+     * @param etag 内容摘要
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private record StoredContent(long contentLength, String etag) {
     }
 
     /**
