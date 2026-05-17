@@ -40,6 +40,26 @@ class StorageProfileTest {
     }
 
     /**
+     * 验证空白 bucket 会被拒绝。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectBlankBucket() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            StorageProfile.builder()
+                .profileId("local-dev")
+                .providerType("localfs")
+                .bucket(" ")
+                .properties(Map.of(ROOT_DIR_PROPERTY, ROOT_DIR_VALUE))
+                .build()
+        );
+
+        assertEquals("bucket must not be blank", error.getMessage());
+    }
+
+    /**
      * 验证扩展属性会暴露为不可变集合。
      *
      * @author lvdaxianerplus
