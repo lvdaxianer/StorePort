@@ -67,7 +67,9 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public PutObjectResult put(String profileId, PutObjectRequest request) {
-        return put(resolveProfile(profileId), request);
+        String checkedProfileId = requireProfileId(profileId);
+        PutObjectRequest checkedRequest = requirePutRequest(request);
+        return put(resolveProfileById(checkedProfileId), checkedRequest);
     }
 
     /**
@@ -97,7 +99,9 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public StoredObject get(String profileId, GetObjectRequest request) {
-        return get(resolveProfile(profileId), request);
+        String checkedProfileId = requireProfileId(profileId);
+        GetObjectRequest checkedRequest = requireGetRequest(request);
+        return get(resolveProfileById(checkedProfileId), checkedRequest);
     }
 
     /**
@@ -125,7 +129,9 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public void delete(String profileId, DeleteObjectRequest request) {
-        delete(resolveProfile(profileId), request);
+        String checkedProfileId = requireProfileId(profileId);
+        DeleteObjectRequest checkedRequest = requireDeleteRequest(request);
+        delete(resolveProfileById(checkedProfileId), checkedRequest);
     }
 
     /**
@@ -155,7 +161,9 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public boolean exists(String profileId, ExistsObjectRequest request) {
-        return exists(resolveProfile(profileId), request);
+        String checkedProfileId = requireProfileId(profileId);
+        ExistsObjectRequest checkedRequest = requireExistsRequest(request);
+        return exists(resolveProfileById(checkedProfileId), checkedRequest);
     }
 
     /**
@@ -185,7 +193,9 @@ public final class RoutingStorageClient implements StorageClient {
      */
     @Override
     public ObjectMetadata stat(String profileId, StatObjectRequest request) {
-        return stat(resolveProfile(profileId), request);
+        String checkedProfileId = requireProfileId(profileId);
+        StatObjectRequest checkedRequest = requireStatRequest(request);
+        return stat(resolveProfileById(checkedProfileId), checkedRequest);
     }
 
     /**
@@ -197,7 +207,18 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private StorageProfile resolveProfile(String profileId) {
-        String checkedProfileId = requireProfileId(profileId);
+        return resolveProfileById(requireProfileId(profileId));
+    }
+
+    /**
+     * 按已校验的 profileId 解析 profile。
+     *
+     * @param checkedProfileId 已校验的 profile 标识
+     * @return 非空 profile
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProfile resolveProfileById(String checkedProfileId) {
         StorageProfile resolvedProfile = profileResolver.resolve(checkedProfileId);
 
         // 解析器未命中 profile 时统一抛出领域异常，避免向上暴露底层空值校验细节。

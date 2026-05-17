@@ -111,6 +111,28 @@ class RoutingStorageClientTest {
     }
 
     /**
+     * 验证 profileId 路径上的空请求会优先触发参数校验。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullRequestBeforeResolvingProfileId() {
+        RoutingStorageClient client = createClient(
+            Map.of(PROVIDER_TYPE, new StubProvider()),
+            profileId -> {
+                throw new StorageProfileNotFoundException("profile not found: " + profileId);
+            }
+        );
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            client.exists(PROFILE_ID, null)
+        );
+
+        assertEquals("request must not be null", error.getMessage());
+    }
+
+    /**
      * 验证 profile 解析失败会原样向上抛出。
      *
      * @author lvdaxianerplus
