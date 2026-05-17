@@ -1,5 +1,7 @@
 package cc.lvdaxianerplus.storeport.core.model;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonBlank;
+
 /**
  * 对象删除请求。
  *
@@ -17,8 +19,6 @@ public record DeleteObjectRequest(String objectKey) {
      */
     public DeleteObjectRequest {
         // 校验对象键，避免删除请求指向不明确目标
-        if (objectKey == null || objectKey.isBlank()) {
-            throw new IllegalArgumentException("objectKey must not be blank");
-        }
+        objectKey = requireNonBlank(objectKey, "objectKey");
     }
 }

@@ -1,9 +1,12 @@
 package cc.lvdaxianerplus.storeport.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -52,5 +55,108 @@ class RequestModelTest {
 
         assertEquals("v", request.metadata().get("k"));
         assertThrows(UnsupportedOperationException.class, () -> request.metadata().put("x", "y"));
+    }
+
+    /**
+     * 验证空白内容类型会被归一化为空值。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldNormalizeBlankContentTypeInPutRequest() {
+        PutObjectRequest request = new PutObjectRequest(
+            OBJECT_KEY,
+            new ByteArrayInputStream(new byte[] {1}),
+            1L,
+            " ",
+            Map.of(),
+            false
+        );
+
+        assertNull(request.contentType());
+    }
+
+    /**
+     * 验证简单对象键请求会拒绝空白键。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectBlankObjectKeyAcrossSimpleRequests() {
+        assertRejectsBlankObjectKey(() -> new DeleteObjectRequest(" "));
+        assertRejectsBlankObjectKey(() -> new GetObjectRequest(" "));
+        assertRejectsBlankObjectKey(() -> new ExistsObjectRequest(" "));
+        assertRejectsBlankObjectKey(() -> new StatObjectRequest(" "));
+    }
+
+    /**
+     * 验证写入结果会校验负数内容长度。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNegativeContentLengthInPutResult() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            new PutObjectResult(OBJECT_KEY, "etag", -1L, CONTENT_TYPE_PNG)
+        );
+
+        assertEquals("contentLength must be greater than or equal to 0", error.getMessage());
+    }
+
+    /**
+     * 验证对象元数据会复制属性并归一化可选文本。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldNormalizeAndFreezeObjectMetadata() {
+        Map<String, String> mutableMetadata = new HashMap<>();
+        mutableMetadata.put("k", "v");
+        ObjectMetadata metadata = new ObjectMetadata(OBJECT_KEY, 1L, " ", " ", Instant.now(), mutableMetadata);
+
+        mutableMetadata.put("k", "changed");
+        assertNull(metadata.contentType());
+        assertNull(metadata.etag());
+        assertEquals("v", metadata.metadata().get("k"));
+        assertThrows(UnsupportedOperationException.class, () -> metadata.metadata().put("x", "y"));
+    }
+
+    /**
+     * 验证凭证模型会复制并冻结属性。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldFreezeCredentialAttributes() {
+        Map<String, String> mutableAttributes = new HashMap<>();
+        mutableAttributes.put("scope", "local");
+        cc.lvdaxianerplus.storeport.core.CredentialRef credentialRef =
+            new cc.lvdaxianerplus.storeport.core.CredentialRef("provider", "demo", mutableAttributes);
+        cc.lvdaxianerplus.storeport.core.StorageCredentials credentials =
+            new cc.lvdaxianerplus.storeport.core.StorageCredentials(mutableAttributes);
+
+        mutableAttributes.put("scope", "changed");
+        assertEquals("local", credentialRef.attributes().get("scope"));
+        assertEquals("local", credentials.attributes().get("scope"));
+        assertThrows(UnsupportedOperationException.class, () -> credentialRef.attributes().put("x", "y"));
+        assertThrows(UnsupportedOperationException.class, () -> credentials.attributes().put("x", "y"));
+    }
+
+    /**
+     * 断言空白对象键会被拒绝。
+     *
+     * @param executable 待执行断言
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private static void assertRejectsBlankObjectKey(org.junit.jupiter.api.function.Executable executable) {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, executable);
+
+        assertEquals("objectKey must not be blank", error.getMessage());
     }
 }

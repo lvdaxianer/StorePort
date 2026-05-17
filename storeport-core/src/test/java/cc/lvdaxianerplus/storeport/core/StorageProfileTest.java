@@ -2,7 +2,9 @@ package cc.lvdaxianerplus.storeport.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -54,5 +56,46 @@ class StorageProfileTest {
 
         assertEquals(ROOT_DIR_VALUE, profile.properties().get(ROOT_DIR_PROPERTY));
         assertThrows(UnsupportedOperationException.class, () -> profile.properties().put("x", "y"));
+    }
+
+    /**
+     * 验证可选文本字段会被归一化为空值。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldNormalizeOptionalTextFields() {
+        StorageProfile profile = StorageProfile.builder()
+            .profileId(" ")
+            .providerType("localfs")
+            .endpoint(" ")
+            .region(" ")
+            .bucket("assets")
+            .build();
+
+        assertNull(profile.profileId());
+        assertNull(profile.endpoint());
+        assertNull(profile.region());
+    }
+
+    /**
+     * 验证扩展属性会复制外部可变映射。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldCopyMutableProperties() {
+        Map<String, String> mutableProperties = new HashMap<>();
+        mutableProperties.put(ROOT_DIR_PROPERTY, ROOT_DIR_VALUE);
+        StorageProfile profile = StorageProfile.builder()
+            .providerType("localfs")
+            .bucket("assets")
+            .properties(mutableProperties)
+            .build();
+
+        mutableProperties.put(ROOT_DIR_PROPERTY, "/tmp/other");
+        assertEquals(ROOT_DIR_VALUE, profile.properties().get(ROOT_DIR_PROPERTY));
     }
 }

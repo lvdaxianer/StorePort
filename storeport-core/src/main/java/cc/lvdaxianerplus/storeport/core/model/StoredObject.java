@@ -1,5 +1,11 @@
 package cc.lvdaxianerplus.storeport.core.model;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.immutableStringMap;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.normalizeOptionalText;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonBlank;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNegative;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNull;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
@@ -36,26 +42,12 @@ public final class StoredObject implements AutoCloseable {
         String contentType,
         Map<String, String> metadata
     ) {
-        // 校验对象键，避免结果对象失去定位信息
-        if (objectKey == null || objectKey.isBlank()) {
-            throw new IllegalArgumentException("objectKey must not be blank");
-        } else {
-            // 校验内容流，避免返回不可读取的对象
-            if (content == null) {
-                throw new IllegalArgumentException("content must not be null");
-            } else {
-                // 校验长度，避免返回带有非法负数长度的对象结果
-                if (contentLength < 0L) {
-                    throw new IllegalArgumentException("contentLength must be greater than or equal to 0");
-                } else {
-                    this.objectKey = objectKey;
-                    this.content = content;
-                    this.contentLength = contentLength;
-                    this.contentType = normalize(contentType);
-                    this.metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
-                }
-            }
-        }
+        // 统一模型层基础校验，避免读取结果与请求对象语义不一致。
+        this.objectKey = requireNonBlank(objectKey, "objectKey");
+        this.content = requireNonNull(content, "content");
+        this.contentLength = requireNonNegative(contentLength, "contentLength");
+        this.contentType = normalizeOptionalText(contentType);
+        this.metadata = immutableStringMap(metadata);
     }
 
     /**
@@ -124,22 +116,5 @@ public final class StoredObject implements AutoCloseable {
     public void close() throws IOException {
         // 关闭底层流，避免读取结果持有资源泄漏
         content.close();
-    }
-
-    /**
-     * 规范化可选文本字段。
-     *
-     * @param value 输入值
-     * @return 空白值返回 null，其余原样返回
-     * @author lvdaxianerplus
-     * @date 2026-05-16
-     */
-    private static String normalize(String value) {
-        // 统一可选文本处理，减少上层判空分支
-        if (value == null || value.isBlank()) {
-            return null;
-        } else {
-            return value;
-        }
     }
 }

@@ -1,5 +1,10 @@
 package cc.lvdaxianerplus.storeport.core.model;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.immutableStringMap;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.normalizeOptionalText;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonBlank;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNegative;
+
 import java.time.Instant;
 import java.util.Map;
 
@@ -31,31 +36,11 @@ public record ObjectMetadata(
      * @date 2026-05-16
      */
     public ObjectMetadata {
-        // 校验对象键，避免元数据失去对应对象
-        if (objectKey == null || objectKey.isBlank()) {
-            throw new IllegalArgumentException("objectKey must not be blank");
-        } else {
-            // 复制元数据并规范化可选文本字段，保持对象不可变
-            metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
-            contentType = normalize(contentType);
-            etag = normalize(etag);
-        }
-    }
-
-    /**
-     * 规范化可选文本字段。
-     *
-     * @param value 输入值
-     * @return 空白值返回 null，其余原样返回
-     * @author lvdaxianerplus
-     * @date 2026-05-16
-     */
-    private static String normalize(String value) {
-        // 统一空白值处理，便于后续 provider 返回一致语义
-        if (value == null || value.isBlank()) {
-            return null;
-        } else {
-            return value;
-        }
+        // 元数据结果必须维持合法对象键与非负长度约束。
+        objectKey = requireNonBlank(objectKey, "objectKey");
+        contentLength = requireNonNegative(contentLength, "contentLength");
+        metadata = immutableStringMap(metadata);
+        contentType = normalizeOptionalText(contentType);
+        etag = normalizeOptionalText(etag);
     }
 }

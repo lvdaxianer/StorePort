@@ -1,5 +1,9 @@
 package cc.lvdaxianerplus.storeport.core;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.immutableStringMap;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.normalizeOptionalText;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonBlank;
+
 import java.util.Map;
 
 /**
@@ -26,12 +30,12 @@ public final class StorageProfile {
      * @date 2026-05-16
      */
     private StorageProfile(Builder builder) {
-        this.profileId = normalize(builder.profileId);
+        this.profileId = normalizeOptionalText(builder.profileId);
         this.providerType = requireNonBlank(builder.providerType, "providerType");
-        this.endpoint = normalize(builder.endpoint);
-        this.region = normalize(builder.region);
+        this.endpoint = normalizeOptionalText(builder.endpoint);
+        this.region = normalizeOptionalText(builder.region);
         this.bucket = requireNonBlank(builder.bucket, "bucket");
-        this.properties = builder.properties == null ? Map.of() : Map.copyOf(builder.properties);
+        this.properties = immutableStringMap(builder.properties);
         this.credentialRef = builder.credentialRef;
     }
 
@@ -238,41 +242,6 @@ public final class StorageProfile {
          */
         public StorageProfile build() {
             return new StorageProfile(this);
-        }
-    }
-
-    /**
-     * 校验必填字符串字段。
-     *
-     * @param value 字段值
-     * @param field 字段名
-     * @return 校验通过后的字段值
-     * @author lvdaxianerplus
-     * @date 2026-05-16
-     */
-    private static String requireNonBlank(String value, String field) {
-        // 校验核心字段不能为空白，避免生成不可用 profile
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException(field + " must not be blank");
-        } else {
-            return value;
-        }
-    }
-
-    /**
-     * 规范化可选字符串字段。
-     *
-     * @param value 输入值
-     * @return 去除空白后保留原值，空值返回 null
-     * @author lvdaxianerplus
-     * @date 2026-05-16
-     */
-    private static String normalize(String value) {
-        // 对可选字段做空白归一化，减少后续分支判断复杂度
-        if (value == null || value.isBlank()) {
-            return null;
-        } else {
-            return value;
         }
     }
 }

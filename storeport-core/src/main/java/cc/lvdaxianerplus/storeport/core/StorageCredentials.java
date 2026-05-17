@@ -1,5 +1,7 @@
 package cc.lvdaxianerplus.storeport.core;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.immutableStringMap;
+
 import java.util.Map;
 
 /**
@@ -18,7 +20,7 @@ public record StorageCredentials(Map<String, String> attributes) {
      * @date 2026-05-16
      */
     public StorageCredentials {
-        // 规范化属性，确保凭证对象保持不可变
-        attributes = attributes == null ? Map.of() : Map.copyOf(attributes);
+        // 统一冻结属性映射，避免调用方在凭证创建后继续修改状态。
+        attributes = immutableStringMap(attributes);
     }
 }

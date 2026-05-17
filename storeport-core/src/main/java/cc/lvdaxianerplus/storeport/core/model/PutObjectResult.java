@@ -1,5 +1,9 @@
 package cc.lvdaxianerplus.storeport.core.model;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.normalizeOptionalText;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonBlank;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNegative;
+
 /**
  * 对象写入结果。
  *
@@ -19,30 +23,10 @@ public record PutObjectResult(String objectKey, String etag, long contentLength,
      * @date 2026-05-16
      */
     public PutObjectResult {
-        // 校验对象键，避免返回无法识别的写入结果
-        if (objectKey == null || objectKey.isBlank()) {
-            throw new IllegalArgumentException("objectKey must not be blank");
-        } else {
-            // 规范化可选文本字段，保持结果语义稳定
-            etag = normalize(etag);
-            contentType = normalize(contentType);
-        }
-    }
-
-    /**
-     * 规范化可选文本字段。
-     *
-     * @param value 输入值
-     * @return 空白值返回 null，其余原样返回
-     * @author lvdaxianerplus
-     * @date 2026-05-16
-     */
-    private static String normalize(String value) {
-        // 对空白值做归一化，减少后续判空分支
-        if (value == null || value.isBlank()) {
-            return null;
-        } else {
-            return value;
-        }
+        // 写入结果必须保持合法长度与稳定的可选字段语义。
+        objectKey = requireNonBlank(objectKey, "objectKey");
+        contentLength = requireNonNegative(contentLength, "contentLength");
+        etag = normalizeOptionalText(etag);
+        contentType = normalizeOptionalText(contentType);
     }
 }

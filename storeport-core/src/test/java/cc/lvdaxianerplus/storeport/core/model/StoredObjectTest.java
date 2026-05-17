@@ -1,11 +1,13 @@
 package cc.lvdaxianerplus.storeport.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -50,6 +52,42 @@ class StoredObjectTest {
         );
 
         assertEquals("contentLength must be greater than or equal to 0", error.getMessage());
+    }
+
+    /**
+     * 验证空白内容类型会被归一化为空值。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldNormalizeBlankContentType() {
+        StoredObject object = new StoredObject(OBJECT_KEY, new ByteArrayInputStream(new byte[] {1}), 1L, " ", Map.of());
+
+        assertNull(object.contentType());
+    }
+
+    /**
+     * 验证元数据会复制为不可变集合。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldCopyMetadataToImmutableMap() {
+        Map<String, String> mutableMetadata = new HashMap<>();
+        mutableMetadata.put("k", "v");
+        StoredObject object = new StoredObject(
+            OBJECT_KEY,
+            new ByteArrayInputStream(new byte[] {1}),
+            1L,
+            CONTENT_TYPE_PNG,
+            mutableMetadata
+        );
+
+        mutableMetadata.put("k", "changed");
+        assertEquals("v", object.metadata().get("k"));
+        assertThrows(UnsupportedOperationException.class, () -> object.metadata().put("x", "y"));
     }
 
     /**

@@ -1,5 +1,8 @@
 package cc.lvdaxianerplus.storeport.core;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.immutableStringMap;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonBlank;
+
 import java.util.Map;
 
 /**
@@ -20,17 +23,9 @@ public record CredentialRef(String type, String value, Map<String, String> attri
      * @date 2026-05-16
      */
     public CredentialRef {
-        // 校验凭证类型，避免出现无法识别的引用描述
-        if (type == null || type.isBlank()) {
-            throw new IllegalArgumentException("type must not be blank");
-        } else {
-            // 校验凭证值，保证引用目标始终明确
-            if (value == null || value.isBlank()) {
-                throw new IllegalArgumentException("value must not be blank");
-            } else {
-                // 规范化扩展属性，避免外部继续修改内部状态
-                attributes = attributes == null ? Map.of() : Map.copyOf(attributes);
-            }
-        }
+        // 统一调用共享校验，保证凭证模型与其他核心模型语义一致。
+        type = requireNonBlank(type, "type");
+        value = requireNonBlank(value, "value");
+        attributes = immutableStringMap(attributes);
     }
 }
