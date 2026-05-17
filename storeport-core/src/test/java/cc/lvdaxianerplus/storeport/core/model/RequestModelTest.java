@@ -1,9 +1,12 @@
 package cc.lvdaxianerplus.storeport.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import cc.lvdaxianerplus.storeport.core.CredentialRef;
+import cc.lvdaxianerplus.storeport.core.StorageCredentials;
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.HashMap;
@@ -147,14 +150,50 @@ class RequestModelTest {
     void shouldFreezeCredentialAttributes() {
         Map<String, String> mutableAttributes = new HashMap<>();
         mutableAttributes.put("scope", "local");
-        cc.lvdaxianerplus.storeport.core.CredentialRef credentialRef =
-            new cc.lvdaxianerplus.storeport.core.CredentialRef("provider", "demo", mutableAttributes);
-        cc.lvdaxianerplus.storeport.core.StorageCredentials credentials =
-            new cc.lvdaxianerplus.storeport.core.StorageCredentials(mutableAttributes);
+        CredentialRef credentialRef = new CredentialRef("provider", "demo", mutableAttributes);
+        StorageCredentials credentials = new StorageCredentials(mutableAttributes);
 
         mutableAttributes.put("scope", "changed");
         assertEquals("local", credentialRef.attributes().get("scope"));
         assertEquals("local", credentials.attributes().get("scope"));
+        assertThrows(UnsupportedOperationException.class, () -> credentialRef.attributes().put("x", "y"));
+        assertThrows(UnsupportedOperationException.class, () -> credentials.attributes().put("x", "y"));
+    }
+
+    /**
+     * 验证凭证引用会拒绝空白必填字段。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectBlankCredentialRefFields() {
+        IllegalArgumentException typeError = assertThrows(IllegalArgumentException.class, () ->
+            new CredentialRef(" ", "demo", Map.of())
+        );
+        IllegalArgumentException valueError = assertThrows(IllegalArgumentException.class, () ->
+            new CredentialRef("provider", " ", Map.of())
+        );
+
+        assertEquals("type must not be blank", typeError.getMessage());
+        assertEquals("value must not be blank", valueError.getMessage());
+    }
+
+    /**
+     * 验证空凭证属性会被规范化为空不可变映射。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldNormalizeNullCredentialAttributesToEmptyMap() {
+        CredentialRef credentialRef = new CredentialRef("provider", "demo", null);
+        StorageCredentials credentials = new StorageCredentials(null);
+
+        assertNotNull(credentialRef.attributes());
+        assertNotNull(credentials.attributes());
+        assertEquals(Map.of(), credentialRef.attributes());
+        assertEquals(Map.of(), credentials.attributes());
         assertThrows(UnsupportedOperationException.class, () -> credentialRef.attributes().put("x", "y"));
         assertThrows(UnsupportedOperationException.class, () -> credentials.attributes().put("x", "y"));
     }

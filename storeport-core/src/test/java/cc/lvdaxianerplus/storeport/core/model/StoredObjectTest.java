@@ -55,6 +55,25 @@ class StoredObjectTest {
     }
 
     /**
+     * 验证空白对象键和空内容流会被拒绝。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectBlankObjectKeyAndNullContent() {
+        IllegalArgumentException objectKeyError = assertThrows(IllegalArgumentException.class, () ->
+            new StoredObject(" ", new ByteArrayInputStream(new byte[] {1}), 1L, CONTENT_TYPE_PNG, Map.of())
+        );
+        IllegalArgumentException contentError = assertThrows(IllegalArgumentException.class, () ->
+            new StoredObject(OBJECT_KEY, null, 1L, CONTENT_TYPE_PNG, Map.of())
+        );
+
+        assertEquals("objectKey must not be blank", objectKeyError.getMessage());
+        assertEquals("content must not be null", contentError.getMessage());
+    }
+
+    /**
      * 验证空白内容类型会被归一化为空值。
      *
      * @author lvdaxianerplus
