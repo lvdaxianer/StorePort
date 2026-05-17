@@ -78,10 +78,9 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         PutObjectRequest checkedRequest = requirePutRequest(request);
         Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
         Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
-        ExistingObjectBackup backup = ExistingObjectBackup.empty();
+        ExistingObjectBackup backup = prepareBackupForWrite(targetPath, metadataPath, checkedRequest);
 
         try {
-            backup = prepareBackup(targetPath, metadataPath, checkedRequest.overwrite());
             long storedLength = storeContent(checkedRequest, targetPath, metadataPath);
             writeMetadata(checkedRequest, metadataPath);
             cleanupBackup(backup);
@@ -94,6 +93,28 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         } catch (IOException error) {
             rollbackFailedWrite(targetPath, metadataPath, backup, error);
             throw new StorageOperationException("failed to store object: " + checkedRequest.objectKey(), error);
+        }
+    }
+
+    /**
+     * 在正式写入前准备旧对象备份，并在备份阶段失败时直接做异常映射。
+     *
+     * @param targetPath 内容文件路径
+     * @param metadataPath 元数据文件路径
+     * @param request 已校验写入请求
+     * @return 已准备完成的备份信息
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private ExistingObjectBackup prepareBackupForWrite(Path targetPath, Path metadataPath, PutObjectRequest request) {
+        try {
+            return prepareBackup(targetPath, metadataPath, request.overwrite());
+        } catch (FileAlreadyExistsException error) {
+            throw new StorageConflictException("object already exists: " + request.objectKey(), error);
+        } catch (AccessDeniedException error) {
+            throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
+        } catch (IOException error) {
+            throw new StorageOperationException("failed to store object: " + request.objectKey(), error);
         }
     }
 
@@ -376,6 +397,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private void writeMetadata(PutObjectRequest request, Path metadataPath) throws IOException {
+        ensureRegularFilePath(metadataPath);
         Properties properties = toMetadataProperties(request);
 
         try (OutputStream outputStream = Files.newOutputStream(
@@ -430,6 +452,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private StoredObjectMetadata readMetadata(Path metadataPath) throws IOException {
+        ensureRegularFilePath(metadataPath);
         Properties properties = loadMetadataProperties(metadataPath);
         Map<String, String> metadata = extractMetadata(properties);
         return new StoredObjectMetadata(normalizeOptionalText(properties.getProperty(CONTENT_TYPE_PROPERTY)), immutableStringMap(metadata));

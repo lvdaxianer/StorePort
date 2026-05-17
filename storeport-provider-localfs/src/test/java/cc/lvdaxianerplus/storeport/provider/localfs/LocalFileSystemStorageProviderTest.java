@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -226,6 +227,33 @@ class LocalFileSystemStorageProviderTest {
     }
 
     /**
+     * 验证读取对象时会拒绝符号链接形式的元数据路径。
+     *
+     * @throws IOException 预置环境失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectSymbolicLinkMetadataWhenReadingObject() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        String objectKey = "images/link-metadata-read.txt";
+        Path metadataPath = metadataPath(profile, objectKey);
+        Path objectPath = new LocalFsPaths().objectPath(profile, objectKey);
+        Path externalMetadata = tempDir.resolve("external-read.meta");
+        Files.writeString(externalMetadata, "contentType=text/plain");
+        provider.put(profile, createTextRequest(objectKey, "hello", Map.of(), true));
+        Files.deleteIfExists(metadataPath);
+        Files.createSymbolicLink(metadataPath, externalMetadata);
+
+        assertTrue(Files.isSymbolicLink(metadataPath));
+        assertThrows(StorageOperationException.class, () ->
+            provider.get(profile, new GetObjectRequest(objectKey))
+        );
+        assertTrue(Files.exists(objectPath, LinkOption.NOFOLLOW_LINKS));
+    }
+
+    /**
      * 验证禁止覆盖时会返回冲突异常。
      *
      * @author lvdaxianerplus
@@ -341,6 +369,38 @@ class LocalFileSystemStorageProviderTest {
 
         assertTrue(Files.isDirectory(objectPath));
         assertFalse(provider.exists(profile, new ExistsObjectRequest(objectKey)));
+    }
+
+    /**
+     * 验证写入对象时会拒绝符号链接形式的元数据路径。
+     *
+     * @throws IOException 预置环境失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectSymbolicLinkMetadataWhenWritingObject() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        String objectKey = "images/link-metadata-write.txt";
+        Path metadataPath = metadataPath(profile, objectKey);
+        Path externalMetadata = tempDir.resolve("external-write.meta");
+        Files.writeString(externalMetadata, "contentType=text/plain");
+        provider.put(profile, createTextRequest(objectKey, "first", Map.of("author", "first"), true));
+        Files.deleteIfExists(metadataPath);
+        Files.createSymbolicLink(metadataPath, externalMetadata);
+
+        assertThrows(StorageOperationException.class, () ->
+            provider.put(profile, createTextRequest(objectKey, "second", Map.of("author", "second"), true))
+        );
+
+        assertTrue(Files.isSymbolicLink(metadataPath));
+        assertThrows(StorageOperationException.class, () ->
+            provider.get(profile, new GetObjectRequest(objectKey))
+        );
+        assertThrows(StorageOperationException.class, () ->
+            provider.stat(profile, new StatObjectRequest(objectKey))
+        );
     }
 
     /**
