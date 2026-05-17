@@ -107,6 +107,18 @@ class RequestModelTest {
     }
 
     /**
+     * 验证结果模型会拒绝空白对象键。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectBlankObjectKeyInResultModels() {
+        assertRejectsBlankObjectKey(() -> new PutObjectResult(" ", "etag", 1L, CONTENT_TYPE_PNG));
+        assertRejectsBlankObjectKey(() -> new ObjectMetadata(" ", 1L, CONTENT_TYPE_PNG, "etag", Instant.now(), Map.of()));
+    }
+
+    /**
      * 验证对象元数据会复制属性并归一化可选文本。
      *
      * @author lvdaxianerplus
