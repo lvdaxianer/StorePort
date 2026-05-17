@@ -188,6 +188,26 @@ class LocalFileSystemStorageProviderTest {
     }
 
     /**
+     * 验证 delete 不会把目录型元数据路径删除。
+     *
+     * @throws IOException 预置目录失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldIgnoreDirectoryWhenDeletingMetadataPath() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        String objectKey = "images/meta-dir-object.txt";
+        Path metadataPath = metadataPath(profile, objectKey);
+        Files.createDirectories(metadataPath);
+
+        provider.delete(profile, new DeleteObjectRequest(objectKey));
+
+        assertTrue(Files.isDirectory(metadataPath));
+    }
+
+    /**
      * 验证禁止覆盖时会返回冲突异常。
      *
      * @author lvdaxianerplus
@@ -280,6 +300,29 @@ class LocalFileSystemStorageProviderTest {
             assertEquals("first", new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
             assertEquals("first", object.metadata().get("author"));
         }
+    }
+
+    /**
+     * 验证覆盖写入不会把目录型旧对象路径替换成文件。
+     *
+     * @throws IOException 预置目录失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectOverwriteWhenTargetPathIsDirectory() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        String objectKey = "images/directory-target.txt";
+        Path objectPath = new LocalFsPaths().objectPath(profile, objectKey);
+        Files.createDirectories(objectPath);
+
+        assertThrows(StorageOperationException.class, () ->
+            provider.put(profile, createTextRequest(objectKey, "hello", Map.of("author", "codex"), true))
+        );
+
+        assertTrue(Files.isDirectory(objectPath));
+        assertFalse(provider.exists(profile, new ExistsObjectRequest(objectKey)));
     }
 
     /**

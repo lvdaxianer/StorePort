@@ -134,8 +134,8 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path metadataPath = paths.metadataPath(profile, request.objectKey());
 
         try {
-            deleteObjectFileIfExists(targetPath);
-            Files.deleteIfExists(metadataPath);
+            deleteRegularFileIfExists(targetPath);
+            deleteRegularFileIfExists(metadataPath);
         } catch (AccessDeniedException error) {
             throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
         } catch (IOException error) {
@@ -470,15 +470,28 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private Optional<BasicFileAttributes> findRegularFileAttributes(Path targetPath) throws IOException {
-        try {
-            BasicFileAttributes attributes = Files.readAttributes(targetPath, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        Optional<BasicFileAttributes> attributes = findPathAttributes(targetPath);
 
-            // 只有普通文件才符合对象存储语义，其余文件类型统一视为缺失
-            if (attributes.isRegularFile()) {
-                return Optional.of(attributes);
-            } else {
-                return Optional.empty();
-            }
+        // 只有普通文件才符合对象存储语义，其余文件类型统一视为缺失
+        if (attributes.isPresent() && attributes.get().isRegularFile()) {
+            return attributes;
+        } else {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 读取路径属性；缺失路径返回空，其余 IO 错误继续向上抛出。
+     *
+     * @param targetPath 目标路径
+     * @return 路径属性
+     * @throws IOException 属性读取失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Optional<BasicFileAttributes> findPathAttributes(Path targetPath) throws IOException {
+        try {
+            return Optional.of(Files.readAttributes(targetPath, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
         } catch (NoSuchFileException error) {
             return Optional.empty();
         }
@@ -512,7 +525,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private void deleteObjectFileIfExists(Path targetPath) throws IOException {
+    private void deleteRegularFileIfExists(Path targetPath) throws IOException {
         Optional<BasicFileAttributes> attributes = findRegularFileAttributes(targetPath);
 
         // 仅普通文件才参与对象删除，避免把目录或符号链接误当成对象处理。
@@ -630,6 +643,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private Optional<Path> moveToBackupIfExists(Path sourcePath) throws IOException {
+        ensureRegularFilePath(sourcePath);
         Path backupPath = createBackupPath(sourcePath);
 
         try {
@@ -637,6 +651,25 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
             return Optional.of(backupPath);
         } catch (NoSuchFileException error) {
             return Optional.empty();
+        }
+    }
+
+    /**
+     * 校验目标路径若存在则必须是普通文件。
+     *
+     * @param sourcePath 原始路径
+     * @throws IOException 存在非普通文件时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void ensureRegularFilePath(Path sourcePath) throws IOException {
+        Optional<BasicFileAttributes> attributes = findPathAttributes(sourcePath);
+
+        // 覆盖旧对象前仅允许处理普通文件，避免把目录或符号链接静默迁移走。
+        if (attributes.isPresent() && !attributes.get().isRegularFile()) {
+            throw new IOException("localfs path must be a regular file: " + sourcePath);
+        } else {
+            // 缺失路径或普通文件都允许继续后续备份流程。
         }
     }
 
@@ -669,8 +702,8 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         ExistingObjectBackup backup,
         IOException originalError
     ) {
-        deletePathIfExists(targetPath, originalError);
-        deletePathIfExists(metadataPath, originalError);
+        deleteRegularFileIfExists(targetPath, originalError);
+        deleteRegularFileIfExists(metadataPath, originalError);
         restoreBackupPath(backup.contentBackupPath(), targetPath, originalError);
         restoreBackupPath(backup.metadataBackupPath(), metadataPath, originalError);
     }
@@ -717,9 +750,9 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private void deletePathIfExists(Path path, IOException originalError) {
+    private void deleteRegularFileIfExists(Path path, IOException originalError) {
         try {
-            Files.deleteIfExists(path);
+            deleteRegularFileIfExists(path);
         } catch (IOException cleanupError) {
             originalError.addSuppressed(cleanupError);
         }
