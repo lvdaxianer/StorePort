@@ -83,7 +83,6 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
             cleanupBackup(backup);
             return new PutObjectResult(request.objectKey(), null, storedLength, request.contentType());
         } catch (FileAlreadyExistsException error) {
-            rollbackFailedWrite(targetPath, metadataPath, backup, error);
             throw new StorageConflictException("object already exists: " + request.objectKey(), error);
         } catch (AccessDeniedException error) {
             rollbackFailedWrite(targetPath, metadataPath, backup, error);

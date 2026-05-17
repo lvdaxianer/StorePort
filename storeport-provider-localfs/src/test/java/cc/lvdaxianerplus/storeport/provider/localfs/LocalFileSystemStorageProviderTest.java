@@ -21,6 +21,7 @@ import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StoredObject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -161,11 +162,18 @@ class LocalFileSystemStorageProviderTest {
         StorageProfile profile = createProfile();
         String objectKey = "images/existing.txt";
 
-        provider.put(profile, createTextRequest(objectKey, "first", Map.of(), true));
+        provider.put(profile, createTextRequest(objectKey, "first", Map.of("author", "first"), true));
 
         assertThrows(StorageConflictException.class, () ->
-            provider.put(profile, createTextRequest(objectKey, "second", Map.of(), false))
+            provider.put(profile, createTextRequest(objectKey, "second", Map.of("author", "second"), false))
         );
+
+        try (StoredObject object = provider.get(profile, new GetObjectRequest(objectKey))) {
+            assertEquals("first", new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
+            assertEquals("first", object.metadata().get("author"));
+        } catch (IOException error) {
+            throw new AssertionError(error);
+        }
     }
 
     /**
@@ -211,6 +219,30 @@ class LocalFileSystemStorageProviderTest {
         );
 
         assertFalse(provider.exists(profile, new ExistsObjectRequest(objectKey)));
+    }
+
+    /**
+     * 验证覆盖写入时内容复制失败会恢复旧对象。
+     *
+     * @throws IOException 预置失败环境时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRestorePreviousObjectWhenOverwriteCopyFails() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        String objectKey = "images/restore-previous.txt";
+
+        provider.put(profile, createTextRequest(objectKey, "first", Map.of("author", "first"), true));
+        assertThrows(StorageOperationException.class, () ->
+            provider.put(profile, createFailingRequest(objectKey, "second", Map.of("author", "second"), true))
+        );
+
+        try (StoredObject object = provider.get(profile, new GetObjectRequest(objectKey))) {
+            assertEquals("first", new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
+            assertEquals("first", object.metadata().get("author"));
+        }
     }
 
     /**
@@ -279,5 +311,79 @@ class LocalFileSystemStorageProviderTest {
             metadata,
             overwrite
         );
+    }
+
+    /**
+     * 构建在复制阶段失败的写入请求。
+     *
+     * @param objectKey 对象键
+     * @param content 文本内容
+     * @param metadata 元数据
+     * @param overwrite 是否允许覆盖
+     * @return 会在读取阶段抛出异常的请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private PutObjectRequest createFailingRequest(
+        String objectKey,
+        String content,
+        Map<String, String> metadata,
+        boolean overwrite
+    ) {
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        return new PutObjectRequest(
+            objectKey,
+            new FailingInputStream(bytes),
+            bytes.length,
+            CONTENT_TYPE_TEXT,
+            metadata,
+            overwrite
+        );
+    }
+
+    /**
+     * 在读取结束后抛出异常的输入流。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private static final class FailingInputStream extends InputStream {
+
+        private final byte[] data;
+        private final int failureIndex;
+        private int index;
+
+        /**
+         * 创建失败输入流。
+         *
+         * @param data 预置字节内容
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        private FailingInputStream(byte[] data) {
+            this.data = data;
+            this.failureIndex = Math.max(1, data.length / 2);
+        }
+
+        /**
+         * 逐字节读取并在末尾抛出异常。
+         *
+         * @return 读取到的字节；末尾返回前抛出异常
+         * @throws IOException 读取结束时抛出
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        @Override
+        public int read() throws IOException {
+            if (index == failureIndex) {
+                throw new IOException("simulated copy failure");
+            } else {
+                if (index < data.length) {
+                    return data[index++] & 0xFF;
+                } else {
+                    return -1;
+                }
+            }
+        }
     }
 }
