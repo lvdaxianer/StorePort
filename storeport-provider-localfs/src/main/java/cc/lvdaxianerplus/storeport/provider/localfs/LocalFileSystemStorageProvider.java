@@ -373,11 +373,11 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Properties properties = new Properties();
 
         // 元数据文件存在时恢复显式 contentType 和自定义 metadata
-        if (Files.exists(metadataPath)) {
+        try {
             try (InputStream inputStream = Files.newInputStream(metadataPath, StandardOpenOption.READ)) {
                 properties.load(inputStream);
             }
-        } else {
+        } catch (NoSuchFileException error) {
             // 历史对象或无元数据文件场景返回空属性，保持向后兼容
         }
 

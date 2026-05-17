@@ -44,11 +44,16 @@ public final class StoredObject implements AutoCloseable {
             if (content == null) {
                 throw new IllegalArgumentException("content must not be null");
             } else {
-                this.objectKey = objectKey;
-                this.content = content;
-                this.contentLength = contentLength;
-                this.contentType = normalize(contentType);
-                this.metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
+                // 校验长度，避免返回带有非法负数长度的对象结果
+                if (contentLength < 0L) {
+                    throw new IllegalArgumentException("contentLength must be greater than or equal to 0");
+                } else {
+                    this.objectKey = objectKey;
+                    this.content = content;
+                    this.contentLength = contentLength;
+                    this.contentType = normalize(contentType);
+                    this.metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
+                }
             }
         }
     }

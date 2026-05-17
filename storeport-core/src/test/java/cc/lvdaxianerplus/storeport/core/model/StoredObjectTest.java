@@ -1,9 +1,12 @@
 package cc.lvdaxianerplus.storeport.core.model;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -13,6 +16,9 @@ import org.junit.jupiter.api.Test;
  * @date 2026-05-17
  */
 class StoredObjectTest {
+
+    private static final String OBJECT_KEY = "images/a.png";
+    private static final String CONTENT_TYPE_PNG = "image/png";
 
     /**
      * 验证关闭结果对象时会关闭底层流。
@@ -24,11 +30,26 @@ class StoredObjectTest {
     @Test
     void shouldCloseUnderlyingStream() throws IOException {
         TrackingInputStream inputStream = new TrackingInputStream(new byte[] {1, 2, 3});
-        StoredObject object = new StoredObject("images/a.png", inputStream, 3L, "image/png", java.util.Map.of());
+        StoredObject object = new StoredObject(OBJECT_KEY, inputStream, 3L, CONTENT_TYPE_PNG, Map.of());
 
         object.close();
 
         assertTrue(inputStream.closed);
+    }
+
+    /**
+     * 验证负数内容长度会被拒绝。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNegativeContentLength() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            new StoredObject(OBJECT_KEY, new ByteArrayInputStream(new byte[] {1}), -1L, CONTENT_TYPE_PNG, Map.of())
+        );
+
+        assertEquals("contentLength must be greater than or equal to 0", error.getMessage());
     }
 
     /**
