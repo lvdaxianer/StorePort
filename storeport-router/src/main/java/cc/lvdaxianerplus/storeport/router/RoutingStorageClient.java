@@ -52,7 +52,8 @@ public final class RoutingStorageClient implements StorageClient {
     @Override
     public PutObjectResult put(StorageProfile profile, PutObjectRequest request) {
         StorageProfile checkedProfile = requireProfile(profile);
-        return router.route(checkedProfile).put(checkedProfile, requirePutRequest(request));
+        PutObjectRequest checkedRequest = requirePutRequest(request);
+        return router.route(checkedProfile).put(checkedProfile, checkedRequest);
     }
 
     /**
@@ -81,7 +82,8 @@ public final class RoutingStorageClient implements StorageClient {
     @Override
     public StoredObject get(StorageProfile profile, GetObjectRequest request) {
         StorageProfile checkedProfile = requireProfile(profile);
-        return router.route(checkedProfile).get(checkedProfile, requireGetRequest(request));
+        GetObjectRequest checkedRequest = requireGetRequest(request);
+        return router.route(checkedProfile).get(checkedProfile, checkedRequest);
     }
 
     /**
@@ -109,7 +111,8 @@ public final class RoutingStorageClient implements StorageClient {
     @Override
     public void delete(StorageProfile profile, DeleteObjectRequest request) {
         StorageProfile checkedProfile = requireProfile(profile);
-        router.route(checkedProfile).delete(checkedProfile, requireDeleteRequest(request));
+        DeleteObjectRequest checkedRequest = requireDeleteRequest(request);
+        router.route(checkedProfile).delete(checkedProfile, checkedRequest);
     }
 
     /**
@@ -137,7 +140,8 @@ public final class RoutingStorageClient implements StorageClient {
     @Override
     public boolean exists(StorageProfile profile, ExistsObjectRequest request) {
         StorageProfile checkedProfile = requireProfile(profile);
-        return router.route(checkedProfile).exists(checkedProfile, requireExistsRequest(request));
+        ExistsObjectRequest checkedRequest = requireExistsRequest(request);
+        return router.route(checkedProfile).exists(checkedProfile, checkedRequest);
     }
 
     /**
@@ -166,7 +170,8 @@ public final class RoutingStorageClient implements StorageClient {
     @Override
     public ObjectMetadata stat(StorageProfile profile, StatObjectRequest request) {
         StorageProfile checkedProfile = requireProfile(profile);
-        return router.route(checkedProfile).stat(checkedProfile, requireStatRequest(request));
+        StatObjectRequest checkedRequest = requireStatRequest(request);
+        return router.route(checkedProfile).stat(checkedProfile, checkedRequest);
     }
 
     /**
