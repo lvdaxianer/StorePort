@@ -51,4 +51,17 @@ public final class DefaultStorageRouter implements StorageRouter {
             return provider;
         }
     }
+
+    /**
+     * 触发目标 provider 的 profile 显式校验。
+     *
+     * @param profile 存储 profile，不能为空
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Override
+    public void validate(StorageProfile profile) {
+        StorageProfile checkedProfile = requireNonNull(profile, "profile");
+        route(checkedProfile).validateProfile(checkedProfile);
+    }
 }

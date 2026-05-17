@@ -2,6 +2,7 @@ package cc.lvdaxianerplus.storeport.router;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProvider;
@@ -225,6 +226,91 @@ class RoutingStorageClientTest {
     }
 
     /**
+     * 验证可使用显式 profile 触发 provider 自检。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldValidateExplicitProfile() {
+        StorageProfile profile = createProfile(PROFILE_ID, PROVIDER_TYPE);
+        StubProvider provider = new StubProvider();
+        RoutingStorageClient client = createClient(Map.of(PROVIDER_TYPE, provider), profileId -> profile);
+
+        client.validate(profile);
+
+        assertTrue(provider.validated);
+        assertEquals(PROFILE_ID, provider.validatedProfile.profileId());
+    }
+
+    /**
+     * 验证可使用 profileId 解析后触发 provider 自检。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldValidateResolvedProfileId() {
+        StorageProfile profile = createProfile(PROFILE_ID, PROVIDER_TYPE);
+        StubProvider provider = new StubProvider();
+        RoutingStorageClient client = createClient(
+            Map.of(PROVIDER_TYPE, provider),
+            profileId -> {
+                if (PROFILE_ID.equals(profileId)) {
+                    return profile;
+                } else {
+                    return null;
+                }
+            }
+        );
+
+        client.validate(PROFILE_ID);
+
+        assertTrue(provider.validated);
+        assertEquals(PROFILE_ID, provider.validatedProfile.profileId());
+    }
+
+    /**
+     * 验证显式自检入口会拒绝空 profile。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullProfileWhenValidating() {
+        RoutingStorageClient client = createClient(
+            Map.of(PROVIDER_TYPE, new StubProvider()),
+            profileId -> createProfile(PROFILE_ID, PROVIDER_TYPE)
+        );
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            client.validate((StorageProfile) null)
+        );
+
+        assertEquals("profile must not be null", error.getMessage());
+    }
+
+    /**
+     * 验证显式自检入口会拒绝空白 profileId。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectBlankProfileIdWhenValidating() {
+        RoutingStorageClient client = createClient(
+            Map.of(PROVIDER_TYPE, new StubProvider()),
+            profileId -> createProfile(PROFILE_ID, PROVIDER_TYPE)
+        );
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            client.validate(" ")
+        );
+
+        assertEquals("profileId must not be blank", error.getMessage());
+    }
+
+    /**
      * 构建测试 profile。
      *
      * @param profileId profile 标识
@@ -286,6 +372,9 @@ class RoutingStorageClientTest {
      * @date 2026-05-17
      */
     private static final class StubProvider implements StorageProvider {
+        private boolean validated;
+        private StorageProfile validatedProfile;
+
         /**
          * 返回 provider 类型。
          *
@@ -296,6 +385,19 @@ class RoutingStorageClientTest {
         @Override
         public String getProviderType() {
             return PROVIDER_TYPE;
+        }
+
+        /**
+         * 记录客户端触发的 profile 校验调用。
+         *
+         * @param profile 待校验 profile
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        @Override
+        public void validateProfile(StorageProfile profile) {
+            this.validated = true;
+            this.validatedProfile = profile;
         }
 
         /**

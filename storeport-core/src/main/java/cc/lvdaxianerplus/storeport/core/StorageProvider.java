@@ -27,6 +27,21 @@ public interface StorageProvider {
     String getProviderType();
 
     /**
+     * 显式校验 provider 所需的 profile 配置。
+     *
+     * @param profile 存储 profile，允许由具体 provider 自行决定校验强度
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    default void validateProfile(StorageProfile profile) {
+        if (profile == null) {
+            // 默认实现保持无副作用，兼容尚未声明自检规则的 provider。
+        } else {
+            // 显式保留非空分支，说明默认策略同样不做额外处理。
+        }
+    }
+
+    /**
      * 写入对象。
      *
      * @param profile 存储 profile，不能为空

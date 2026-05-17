@@ -3,6 +3,7 @@ package cc.lvdaxianerplus.storeport.router;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProvider;
@@ -92,6 +93,39 @@ class DefaultStorageRouterTest {
     }
 
     /**
+     * 验证路由器可统一触发 provider 的 profile 校验。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldValidateProfileByRoutedProvider() {
+        StubProvider provider = new StubProvider(PROVIDER_TYPE);
+        DefaultStorageRouter router = new DefaultStorageRouter(Map.of(PROVIDER_TYPE, provider));
+        StorageProfile profile = createProfile(PROVIDER_TYPE);
+
+        router.validate(profile);
+
+        assertTrue(provider.validated);
+        assertSame(profile, provider.validatedProfile);
+    }
+
+    /**
+     * 验证显式校验入口会拒绝空 profile。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullProfileWhenValidating() {
+        DefaultStorageRouter router = new DefaultStorageRouter(Map.of(PROVIDER_TYPE, new StubProvider(PROVIDER_TYPE)));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> router.validate(null));
+
+        assertEquals("profile must not be null", error.getMessage());
+    }
+
+    /**
      * 构造测试 profile。
      *
      * @param providerType provider 类型
@@ -116,6 +150,8 @@ class DefaultStorageRouterTest {
     private static final class StubProvider implements StorageProvider {
 
         private final String providerType;
+        private boolean validated;
+        private StorageProfile validatedProfile;
 
         /**
          * 创建测试 provider。
@@ -138,6 +174,19 @@ class DefaultStorageRouterTest {
         @Override
         public String getProviderType() {
             return providerType;
+        }
+
+        /**
+         * 记录路由器触发的 profile 校验调用。
+         *
+         * @param profile 待校验 profile
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        @Override
+        public void validateProfile(StorageProfile profile) {
+            this.validated = true;
+            this.validatedProfile = profile;
         }
 
         /**

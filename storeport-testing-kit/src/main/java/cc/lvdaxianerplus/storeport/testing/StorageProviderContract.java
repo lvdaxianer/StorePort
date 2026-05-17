@@ -100,6 +100,33 @@ public abstract class StorageProviderContract {
     }
 
     /**
+     * 验证显式 profile 校验可接受有效配置。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldValidateValidProfile() {
+        StorageProviderContractContext checkedContext = context();
+        provider(checkedContext).validateProfile(validProfile(checkedContext));
+    }
+
+    /**
+     * 验证显式 profile 校验会拒绝非法配置。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectInvalidProfileDuringValidation() {
+        StorageProviderContractContext checkedContext = context();
+
+        assertThrows(StorageInvalidConfigException.class, () ->
+            provider(checkedContext).validateProfile(invalidProfile(checkedContext))
+        );
+    }
+
+    /**
      * 验证空 profile 会优先触发参数校验。
      *
      * @author lvdaxianerplus

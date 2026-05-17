@@ -73,6 +73,32 @@ public final class RoutingStorageClient implements StorageClient {
     }
 
     /**
+     * 使用显式 profile 触发配置自检。
+     *
+     * @param profile 存储 profile，不能为空
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Override
+    public void validate(StorageProfile profile) {
+        StorageProfile checkedProfile = requireProfile(profile);
+        router.validate(checkedProfile);
+    }
+
+    /**
+     * 使用 profileId 解析后触发配置自检。
+     *
+     * @param profileId profile 标识，不能为空白
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Override
+    public void validate(String profileId) {
+        String checkedProfileId = requireProfileId(profileId);
+        validate(resolveProfileById(checkedProfileId));
+    }
+
+    /**
      * 使用显式 profile 读取对象。
      *
      * @param profile 存储 profile，不能为空

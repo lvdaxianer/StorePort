@@ -40,6 +40,24 @@ public interface StorageClient {
     PutObjectResult put(String profileId, PutObjectRequest request);
 
     /**
+     * 使用显式 profile 触发配置自检。
+     *
+     * @param profile 存储 profile，不能为空
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    void validate(StorageProfile profile);
+
+    /**
+     * 使用 profileId 解析后触发配置自检。
+     *
+     * @param profileId profile 标识，不能为空白
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    void validate(String profileId);
+
+    /**
      * 使用显式 profile 读取对象。
      *
      * @param profile 存储 profile，不能为空
