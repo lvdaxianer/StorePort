@@ -13,6 +13,7 @@
         <module>storeport-provider-localfs</module>
         <module>storeport-testing-kit</module>
         <module>storeport-router</module>
+        <module>storeport-support-basic</module>
     </modules>
 
     <properties>
