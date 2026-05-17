@@ -23,6 +23,7 @@ import java.io.OutputStream;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -133,7 +134,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path metadataPath = paths.metadataPath(profile, request.objectKey());
 
         try {
-            Files.deleteIfExists(targetPath);
+            deleteObjectFileIfExists(targetPath);
             Files.deleteIfExists(metadataPath);
         } catch (AccessDeniedException error) {
             throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
@@ -470,7 +471,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     private Optional<BasicFileAttributes> findRegularFileAttributes(Path targetPath) throws IOException {
         try {
-            BasicFileAttributes attributes = Files.readAttributes(targetPath, BasicFileAttributes.class);
+            BasicFileAttributes attributes = Files.readAttributes(targetPath, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
 
             // 只有普通文件才符合对象存储语义，其余文件类型统一视为缺失
             if (attributes.isRegularFile()) {
@@ -500,6 +501,25 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
             throw new StorageNotFoundException("object not found: " + objectKey);
         } else {
             // 文件存在且类型正确，允许继续处理
+        }
+    }
+
+    /**
+     * 删除对象文件；目录、符号链接和缺失路径统一视为无对象可删。
+     *
+     * @param targetPath 目标路径
+     * @throws IOException 删除失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void deleteObjectFileIfExists(Path targetPath) throws IOException {
+        Optional<BasicFileAttributes> attributes = findRegularFileAttributes(targetPath);
+
+        // 仅普通文件才参与对象删除，避免把目录或符号链接误当成对象处理。
+        if (attributes.isPresent()) {
+            Files.delete(targetPath);
+        } else {
+            // 缺失路径或非普通文件都按无对象处理，保持 delete 幂等语义。
         }
     }
 

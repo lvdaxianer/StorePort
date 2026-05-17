@@ -167,6 +167,27 @@ class LocalFileSystemStorageProviderTest {
     }
 
     /**
+     * 验证 delete 不会把目录当成对象删除。
+     *
+     * @throws IOException 预置目录失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldIgnoreDirectoryWhenDeletingObject() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        String objectKey = "images/dir-object";
+        Path objectPath = new LocalFsPaths().objectPath(profile, objectKey);
+        Files.createDirectories(objectPath);
+
+        provider.delete(profile, new DeleteObjectRequest(objectKey));
+
+        assertTrue(Files.isDirectory(objectPath));
+        assertFalse(provider.exists(profile, new ExistsObjectRequest(objectKey)));
+    }
+
+    /**
      * 验证禁止覆盖时会返回冲突异常。
      *
      * @author lvdaxianerplus
