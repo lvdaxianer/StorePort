@@ -93,6 +93,28 @@ class RoutingStorageClientTest {
     }
 
     /**
+     * 验证 profile 解析失败会原样向上抛出。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldPropagateProfileNotFoundWhenResolvingProfileId() {
+        RoutingStorageClient client = createClient(
+            Map.of(PROVIDER_TYPE, new StubProvider()),
+            profileId -> {
+                throw new StorageProfileNotFoundException("profile not found: " + profileId);
+            }
+        );
+
+        StorageProfileNotFoundException error = assertThrows(StorageProfileNotFoundException.class, () ->
+            client.put("missing", createTextRequest(OBJECT_KEY, "x", true))
+        );
+
+        assertEquals("profile not found: missing", error.getMessage());
+    }
+
+    /**
      * 构建测试 profile。
      *
      * @param profileId profile 标识

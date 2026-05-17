@@ -97,7 +97,8 @@ final class LocalFsPaths {
      * @date 2026-05-17
      */
     Path metadataPath(StorageProfile profile, String objectKey) {
-        return Path.of(objectPath(profile, objectKey).toString() + METADATA_SUFFIX);
+        Path objectPath = objectPath(profile, objectKey);
+        return objectPath.resolveSibling(objectPath.getFileName().toString() + METADATA_SUFFIX);
     }
 
     /**
