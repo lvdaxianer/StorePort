@@ -7,6 +7,51 @@ A vendor-neutral object storage abstraction and routing library for Java.
 - `storeport-provider-localfs`: 本地文件系统 provider
 - `storeport-testing-kit`: provider 契约测试支持
 - `storeport-router`: 默认路由与客户端实现
+- `storeport-support-basic`: 基于内存映射的 profile/credential 默认实现
+
+## Quick Start
+
+```java
+StorageProfile profile = StorageProfile.builder()
+    .profileId("local-dev")
+    .providerType("localfs")
+    .bucket("assets")
+    .properties(Map.of("rootDir", "/data/storeport"))
+    .build();
+
+StorageProvider provider = new LocalFileSystemStorageProvider();
+StorageRouter router = new DefaultStorageRouter(Map.of(provider.getProviderType(), provider));
+StorageProfileResolver resolver = new MapBackedStorageProfileResolver(Map.of(profile.profileId(), profile));
+StorageClient client = new RoutingStorageClient(router, resolver);
+
+client.validate("local-dev");
+```
+
+### Local File System Provider
+
+`storeport-provider-localfs` 通过 `properties.rootDir` 指定根目录，并使用 `bucket` 作为对象命名空间目录。
+
+```java
+PutObjectRequest request = new PutObjectRequest(
+    "images/logo.txt",
+    new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)),
+    5L,
+    "text/plain",
+    Map.of("source", "demo"),
+    true
+);
+
+client.put("local-dev", request);
+```
+
+### Profile Validation
+
+`StorageClient` 提供了统一的显式自检入口，适合在应用启动期提前发现配置错误。
+
+```java
+client.validate(profile);
+client.validate("local-dev");
+```
 
 ## Build
 
