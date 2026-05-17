@@ -78,6 +78,26 @@ class RoutingStorageClientTest {
     }
 
     /**
+     * 验证空白 profileId 会被拒绝。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectBlankProfileId() {
+        RoutingStorageClient client = new RoutingStorageClient(
+            new DefaultStorageRouter(Map.of(PROVIDER_TYPE, new StubProvider())),
+            profileId -> createProfile(PROFILE_ID, PROVIDER_TYPE)
+        );
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            client.exists(" ", new ExistsObjectRequest(OBJECT_KEY))
+        );
+
+        assertEquals("profileId must not be blank", error.getMessage());
+    }
+
+    /**
      * 构建测试 profile。
      *
      * @param profileId profile 标识

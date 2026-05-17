@@ -1,5 +1,8 @@
 package cc.lvdaxianerplus.storeport.router;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonBlank;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNull;
+
 import cc.lvdaxianerplus.storeport.core.StorageClient;
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProfileResolver;
@@ -11,7 +14,6 @@ import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
 import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StoredObject;
-import java.util.Objects;
 
 /**
  * 基于 router 和 profileResolver 的默认客户端实现。
@@ -189,7 +191,7 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private StorageProfile resolveProfile(String profileId) {
-        return requireProfile(profileResolver.resolve(profileId));
+        return requireProfile(profileResolver.resolve(requireProfileId(profileId)));
     }
 
     /**
@@ -201,7 +203,7 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private StorageRouter requireRouter(StorageRouter router) {
-        return Objects.requireNonNull(router, "router must not be null");
+        return requireNonNull(router, "router");
     }
 
     /**
@@ -213,7 +215,7 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private StorageProfileResolver requireProfileResolver(StorageProfileResolver profileResolver) {
-        return Objects.requireNonNull(profileResolver, "profileResolver must not be null");
+        return requireNonNull(profileResolver, "profileResolver");
     }
 
     /**
@@ -225,7 +227,19 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private StorageProfile requireProfile(StorageProfile profile) {
-        return Objects.requireNonNull(profile, "profile must not be null");
+        return requireNonNull(profile, "profile");
+    }
+
+    /**
+     * 校验 profileId 不能为空白。
+     *
+     * @param profileId profile 标识
+     * @return 原始 profileId
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private String requireProfileId(String profileId) {
+        return requireNonBlank(profileId, "profileId");
     }
 
     /**
@@ -237,7 +251,7 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private PutObjectRequest requirePutRequest(PutObjectRequest request) {
-        return Objects.requireNonNull(request, "request must not be null");
+        return requireNonNull(request, "request");
     }
 
     /**
@@ -249,7 +263,7 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private GetObjectRequest requireGetRequest(GetObjectRequest request) {
-        return Objects.requireNonNull(request, "request must not be null");
+        return requireNonNull(request, "request");
     }
 
     /**
@@ -261,7 +275,7 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private DeleteObjectRequest requireDeleteRequest(DeleteObjectRequest request) {
-        return Objects.requireNonNull(request, "request must not be null");
+        return requireNonNull(request, "request");
     }
 
     /**
@@ -273,7 +287,7 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private ExistsObjectRequest requireExistsRequest(ExistsObjectRequest request) {
-        return Objects.requireNonNull(request, "request must not be null");
+        return requireNonNull(request, "request");
     }
 
     /**
@@ -285,6 +299,6 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private StatObjectRequest requireStatRequest(StatObjectRequest request) {
-        return Objects.requireNonNull(request, "request must not be null");
+        return requireNonNull(request, "request");
     }
 }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.exception.StorageConflictException;
+import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidConfigException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidRequestException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
@@ -84,6 +85,43 @@ class LocalFileSystemStorageProviderTest {
 
         assertThrows(StorageInvalidRequestException.class, () ->
             provider.get(profile, new GetObjectRequest("../secret.txt"))
+        );
+    }
+
+    /**
+     * 验证非法对象键字符会被转换为领域异常。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectInvalidObjectKeyCharacters() {
+        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        StorageProfile profile = createProfile();
+
+        assertThrows(StorageInvalidRequestException.class, () ->
+            provider.get(profile, new GetObjectRequest("bad\u0000key.txt"))
+        );
+    }
+
+    /**
+     * 验证非法根目录配置会被转换为配置异常。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectInvalidRootDirectoryConfiguration() {
+        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        StorageProfile profile = StorageProfile.builder()
+            .profileId(PROFILE_ID)
+            .providerType(PROVIDER_TYPE)
+            .bucket(BUCKET)
+            .properties(Map.of(ROOT_DIR_PROPERTY, "\u0000"))
+            .build();
+
+        assertThrows(StorageInvalidConfigException.class, () ->
+            provider.exists(profile, new ExistsObjectRequest("images/test.txt"))
         );
     }
 

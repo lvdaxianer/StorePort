@@ -1,10 +1,12 @@
 package cc.lvdaxianerplus.storeport.provider.localfs;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNull;
+
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidConfigException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidRequestException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.Objects;
 
 /**
  * 本地文件系统路径解析器，负责生成并校验 provider 使用的文件路径。
@@ -32,7 +34,7 @@ final class LocalFsPaths {
         if (rootDir == null || rootDir.isBlank()) {
             throw new StorageInvalidConfigException("localfs profile requires properties." + ROOT_DIR_PROPERTY);
         } else {
-            return Path.of(rootDir).normalize();
+            return parseRootDirectory(rootDir);
         }
     }
 
@@ -67,7 +69,7 @@ final class LocalFsPaths {
      * @date 2026-05-16
      */
     Path objectPath(StorageProfile profile, String objectKey) {
-        Path keyPath = Path.of(requireObjectKey(objectKey));
+        Path keyPath = parseObjectKey(requireObjectKey(objectKey));
         Path bucketDirectory = bucketDirectory(profile);
 
         // 禁止绝对路径，避免请求直接访问主机任意路径
@@ -107,7 +109,7 @@ final class LocalFsPaths {
      * @date 2026-05-17
      */
     private StorageProfile requireProfile(StorageProfile profile) {
-        return Objects.requireNonNull(profile, "profile must not be null");
+        return requireNonNull(profile, "profile");
     }
 
     /**
@@ -119,6 +121,38 @@ final class LocalFsPaths {
      * @date 2026-05-17
      */
     private String requireObjectKey(String objectKey) {
-        return Objects.requireNonNull(objectKey, "objectKey must not be null");
+        return requireNonNull(objectKey, "objectKey");
+    }
+
+    /**
+     * 解析 rootDir 配置为路径。
+     *
+     * @param rootDir 根目录配置
+     * @return 规范化根目录路径
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Path parseRootDirectory(String rootDir) {
+        try {
+            return Path.of(rootDir).normalize();
+        } catch (InvalidPathException error) {
+            throw new StorageInvalidConfigException("localfs profile has invalid rootDir", error);
+        }
+    }
+
+    /**
+     * 解析对象键为路径片段。
+     *
+     * @param objectKey 对象键
+     * @return 规范化前的键路径
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Path parseObjectKey(String objectKey) {
+        try {
+            return Path.of(objectKey);
+        } catch (InvalidPathException error) {
+            throw new StorageInvalidRequestException("objectKey contains invalid path characters", error);
+        }
     }
 }

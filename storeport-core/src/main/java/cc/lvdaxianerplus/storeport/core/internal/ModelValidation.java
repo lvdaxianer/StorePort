@@ -102,6 +102,21 @@ public final class ModelValidation {
      */
     public static Map<String, String> immutableStringMap(Map<String, String> source) {
         // 统一复制 Map，避免外部继续修改模型内部状态。
+        return immutableMap(source);
+    }
+
+    /**
+     * 复制并冻结任意类型映射。
+     *
+     * @param source 原始映射
+     * @param <K> 键类型
+     * @param <V> 值类型
+     * @return 不可变映射；当原值为空时返回空映射
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    public static <K, V> Map<K, V> immutableMap(Map<K, V> source) {
+        // 统一复制通用 Map，便于其他模块复用同一套不可变语义。
         if (source == null) {
             return Map.of();
         } else {
