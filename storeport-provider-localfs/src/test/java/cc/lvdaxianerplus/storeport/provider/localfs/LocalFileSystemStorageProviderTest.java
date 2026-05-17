@@ -145,6 +145,24 @@ class LocalFileSystemStorageProviderTest {
     }
 
     /**
+     * 验证空请求会优先触发参数校验。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullRequestBeforeAccessingObjectKey() {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            provider.exists(profile, null)
+        );
+
+        assertEquals("request must not be null", error.getMessage());
+    }
+
+    /**
      * 验证删除对象后无法继续读取。
      *
      * @author lvdaxianerplus

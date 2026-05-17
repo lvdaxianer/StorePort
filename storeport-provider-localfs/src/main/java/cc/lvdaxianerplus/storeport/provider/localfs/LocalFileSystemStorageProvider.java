@@ -2,6 +2,7 @@ package cc.lvdaxianerplus.storeport.provider.localfs;
 
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.immutableStringMap;
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.normalizeOptionalText;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNull;
 
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProvider;
@@ -74,24 +75,25 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     @Override
     public PutObjectResult put(StorageProfile profile, PutObjectRequest request) {
-        Path targetPath = paths.objectPath(profile, request.objectKey());
-        Path metadataPath = paths.metadataPath(profile, request.objectKey());
+        PutObjectRequest checkedRequest = requirePutRequest(request);
+        Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
+        Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
         ExistingObjectBackup backup = ExistingObjectBackup.empty();
 
         try {
-            backup = prepareBackup(targetPath, metadataPath, request.overwrite());
-            long storedLength = storeContent(request, targetPath, metadataPath);
-            writeMetadata(request, metadataPath);
+            backup = prepareBackup(targetPath, metadataPath, checkedRequest.overwrite());
+            long storedLength = storeContent(checkedRequest, targetPath, metadataPath);
+            writeMetadata(checkedRequest, metadataPath);
             cleanupBackup(backup);
-            return new PutObjectResult(request.objectKey(), null, storedLength, request.contentType());
+            return new PutObjectResult(checkedRequest.objectKey(), null, storedLength, checkedRequest.contentType());
         } catch (FileAlreadyExistsException error) {
-            throw new StorageConflictException("object already exists: " + request.objectKey(), error);
+            throw new StorageConflictException("object already exists: " + checkedRequest.objectKey(), error);
         } catch (AccessDeniedException error) {
             rollbackFailedWrite(targetPath, metadataPath, backup, error);
-            throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
+            throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (IOException error) {
             rollbackFailedWrite(targetPath, metadataPath, backup, error);
-            throw new StorageOperationException("failed to store object: " + request.objectKey(), error);
+            throw new StorageOperationException("failed to store object: " + checkedRequest.objectKey(), error);
         }
     }
 
@@ -106,17 +108,18 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     @Override
     public StoredObject get(StorageProfile profile, GetObjectRequest request) {
-        Path targetPath = paths.objectPath(profile, request.objectKey());
-        Path metadataPath = paths.metadataPath(profile, request.objectKey());
+        GetObjectRequest checkedRequest = requireGetRequest(request);
+        Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
+        Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
 
         try {
-            return readStoredObject(targetPath, metadataPath, request.objectKey());
+            return readStoredObject(targetPath, metadataPath, checkedRequest.objectKey());
         } catch (NoSuchFileException error) {
-            throw new StorageNotFoundException("object not found: " + request.objectKey(), error);
+            throw new StorageNotFoundException("object not found: " + checkedRequest.objectKey(), error);
         } catch (AccessDeniedException error) {
-            throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
+            throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (IOException error) {
-            throw new StorageOperationException("failed to read object: " + request.objectKey(), error);
+            throw new StorageOperationException("failed to read object: " + checkedRequest.objectKey(), error);
         }
     }
 
@@ -130,16 +133,17 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     @Override
     public void delete(StorageProfile profile, DeleteObjectRequest request) {
-        Path targetPath = paths.objectPath(profile, request.objectKey());
-        Path metadataPath = paths.metadataPath(profile, request.objectKey());
+        DeleteObjectRequest checkedRequest = requireDeleteRequest(request);
+        Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
+        Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
 
         try {
             deleteRegularFileIfExists(targetPath);
             deleteRegularFileIfExists(metadataPath);
         } catch (AccessDeniedException error) {
-            throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
+            throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (IOException error) {
-            throw new StorageOperationException("failed to delete object: " + request.objectKey(), error);
+            throw new StorageOperationException("failed to delete object: " + checkedRequest.objectKey(), error);
         }
     }
 
@@ -154,16 +158,17 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     @Override
     public boolean exists(StorageProfile profile, ExistsObjectRequest request) {
-        Path targetPath = paths.objectPath(profile, request.objectKey());
+        ExistsObjectRequest checkedRequest = requireExistsRequest(request);
+        Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
 
         try {
             return findRegularFileAttributes(targetPath).isPresent();
         } catch (AccessDeniedException error) {
-            throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
+            throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (SecurityException error) {
-            throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
+            throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (IOException error) {
-            throw new StorageOperationException("failed to check object existence: " + request.objectKey(), error);
+            throw new StorageOperationException("failed to check object existence: " + checkedRequest.objectKey(), error);
         }
     }
 
@@ -178,18 +183,79 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     @Override
     public ObjectMetadata stat(StorageProfile profile, StatObjectRequest request) {
-        Path targetPath = paths.objectPath(profile, request.objectKey());
-        Path metadataPath = paths.metadataPath(profile, request.objectKey());
+        StatObjectRequest checkedRequest = requireStatRequest(request);
+        Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
+        Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
 
         try {
-            return readObjectMetadata(targetPath, metadataPath, request.objectKey());
+            return readObjectMetadata(targetPath, metadataPath, checkedRequest.objectKey());
         } catch (NoSuchFileException error) {
-            throw new StorageNotFoundException("object not found: " + request.objectKey(), error);
+            throw new StorageNotFoundException("object not found: " + checkedRequest.objectKey(), error);
         } catch (AccessDeniedException error) {
-            throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
+            throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (IOException error) {
-            throw new StorageOperationException("failed to stat object: " + request.objectKey(), error);
+            throw new StorageOperationException("failed to stat object: " + checkedRequest.objectKey(), error);
         }
+    }
+
+    /**
+     * 校验写入请求不能为空。
+     *
+     * @param request 写入请求
+     * @return 原始写入请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private PutObjectRequest requirePutRequest(PutObjectRequest request) {
+        return requireNonNull(request, "request");
+    }
+
+    /**
+     * 校验读取请求不能为空。
+     *
+     * @param request 读取请求
+     * @return 原始读取请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private GetObjectRequest requireGetRequest(GetObjectRequest request) {
+        return requireNonNull(request, "request");
+    }
+
+    /**
+     * 校验删除请求不能为空。
+     *
+     * @param request 删除请求
+     * @return 原始删除请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private DeleteObjectRequest requireDeleteRequest(DeleteObjectRequest request) {
+        return requireNonNull(request, "request");
+    }
+
+    /**
+     * 校验存在性请求不能为空。
+     *
+     * @param request 存在性请求
+     * @return 原始存在性请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private ExistsObjectRequest requireExistsRequest(ExistsObjectRequest request) {
+        return requireNonNull(request, "request");
+    }
+
+    /**
+     * 校验元数据请求不能为空。
+     *
+     * @param request 元数据请求
+     * @return 原始元数据请求
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StatObjectRequest requireStatRequest(StatObjectRequest request) {
+        return requireNonNull(request, "request");
     }
 
     /**
