@@ -156,6 +156,55 @@ class LocalFileSystemStorageProviderTest {
     }
 
     /**
+     * 验证显式校验时可自动创建缺失的 rootDir 目录。
+     *
+     * @throws IOException 预置路径失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldCreateMissingRootDirectoryWhenValidatingProfile() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        Path missingRootDir = tempDir.resolve("missing-root");
+        StorageProfile profile = StorageProfile.builder()
+            .profileId(PROFILE_ID)
+            .providerType(PROVIDER_TYPE)
+            .bucket(BUCKET)
+            .properties(Map.of(ROOT_DIR_PROPERTY, missingRootDir.toString()))
+            .build();
+
+        provider.validateProfile(profile);
+
+        assertTrue(Files.isDirectory(missingRootDir));
+    }
+
+    /**
+     * 验证显式校验会拒绝文件类型的 rootDir。
+     *
+     * @throws IOException 预置文件失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectFilePathWhenValidatingProfile() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        Path fileRootDir = tempDir.resolve("root-file.txt");
+        Files.writeString(fileRootDir, "not-a-directory");
+        StorageProfile profile = StorageProfile.builder()
+            .profileId(PROFILE_ID)
+            .providerType(PROVIDER_TYPE)
+            .bucket(BUCKET)
+            .properties(Map.of(ROOT_DIR_PROPERTY, fileRootDir.toString()))
+            .build();
+
+        StorageInvalidConfigException error = assertThrows(StorageInvalidConfigException.class, () ->
+            provider.validateProfile(profile)
+        );
+
+        assertEquals("localfs rootDir must be a directory", error.getMessage());
+    }
+
+    /**
      * 验证空请求会优先触发参数校验。
      *
      * @author lvdaxianerplus
@@ -171,6 +220,23 @@ class LocalFileSystemStorageProviderTest {
         );
 
         assertEquals("request must not be null", error.getMessage());
+    }
+
+    /**
+     * 验证显式校验会优先拒绝空 profile。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullProfileWhenValidatingProfile() {
+        LocalFileSystemStorageProvider provider = provider();
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            provider.validateProfile(null)
+        );
+
+        assertEquals("profile must not be null", error.getMessage());
     }
 
     /**

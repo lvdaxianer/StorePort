@@ -8,6 +8,7 @@ import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProvider;
 import cc.lvdaxianerplus.storeport.core.exception.StorageAccessDeniedException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageConflictException;
+import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidConfigException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageOperationException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
@@ -57,6 +58,8 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     private static final String METADATA_PREFIX = "metadata.";
     private static final String TEMP_FILE_SUFFIX = ".storeport.tmp";
     private static final String ETAG_ALGORITHM = "SHA-256";
+    private static final String ROOT_DIR_NOT_DIRECTORY_MESSAGE = "localfs rootDir must be a directory";
+    private static final String ROOT_DIR_NOT_WRITABLE_MESSAGE = "localfs rootDir is not writable";
     private static final int OBJECT_LOCK_STRIPE_COUNT = 64;
     private static final ReentrantLock[] OBJECT_LOCKS = createObjectLocks();
 
@@ -72,6 +75,24 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     @Override
     public String getProviderType() {
         return PROVIDER_TYPE;
+    }
+
+    /**
+     * 显式校验 localfs profile，并提前准备根目录。
+     *
+     * @param profile 存储 profile，不能为空
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    public void validateProfile(StorageProfile profile) {
+        StorageProfile checkedProfile = requireNonNull(profile, "profile");
+        Path rootDirectory = paths.rootDirectory(checkedProfile);
+
+        try {
+            ensureRootDirectoryReady(rootDirectory);
+        } catch (IOException error) {
+            throw new StorageInvalidConfigException(error.getMessage(), error);
+        }
     }
 
     /**
@@ -329,6 +350,80 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     private StatObjectRequest requireStatRequest(StatObjectRequest request) {
         return requireNonNull(request, "request");
+    }
+
+    /**
+     * 确保根目录存在、为目录且可写。
+     *
+     * @param rootDirectory 根目录路径
+     * @throws IOException 目录准备失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void ensureRootDirectoryReady(Path rootDirectory) throws IOException {
+        if (Files.exists(rootDirectory, LinkOption.NOFOLLOW_LINKS)) {
+            verifyRootDirectoryType(rootDirectory);
+        } else {
+            Files.createDirectories(rootDirectory);
+        }
+
+        // rootDir 必须是目录，避免后续对象路径解析落到普通文件之下。
+        if (Files.isDirectory(rootDirectory, LinkOption.NOFOLLOW_LINKS)) {
+            verifyRootDirectoryWritable(rootDirectory);
+        } else {
+            throw new IOException(ROOT_DIR_NOT_DIRECTORY_MESSAGE);
+        }
+    }
+
+    /**
+     * 校验根目录路径类型必须为目录。
+     *
+     * @param rootDirectory 根目录路径
+     * @throws IOException 根目录不是目录时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void verifyRootDirectoryType(Path rootDirectory) throws IOException {
+        if (Files.isDirectory(rootDirectory, LinkOption.NOFOLLOW_LINKS)) {
+            // 显式保留目录分支，便于后续统一走可写性探测逻辑。
+        } else {
+            throw new IOException(ROOT_DIR_NOT_DIRECTORY_MESSAGE);
+        }
+    }
+
+    /**
+     * 校验根目录是否具备可写能力。
+     *
+     * @param rootDirectory 根目录路径
+     * @throws IOException 可写性检查失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void verifyRootDirectoryWritable(Path rootDirectory) throws IOException {
+        Path probePath = createRootDirectoryProbeFile(rootDirectory);
+
+        try {
+            Files.deleteIfExists(probePath);
+        } catch (IOException error) {
+            throw new IOException(ROOT_DIR_NOT_WRITABLE_MESSAGE, error);
+        }
+    }
+
+    /**
+     * 创建根目录可写性探测文件。
+     *
+     * @param rootDirectory 根目录路径
+     * @return 探测文件路径
+     * @throws IOException 创建探测文件失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Path createRootDirectoryProbeFile(Path rootDirectory) throws IOException {
+        try {
+            return Files.createTempFile(rootDirectory, "storeport-root-check", ".tmp");
+        } catch (AccessDeniedException error) {
+            throw new IOException(ROOT_DIR_NOT_WRITABLE_MESSAGE, error);
+        }
     }
 
     /**
