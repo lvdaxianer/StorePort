@@ -6,6 +6,7 @@ import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireN
 import cc.lvdaxianerplus.storeport.core.StorageClient;
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProfileResolver;
+import cc.lvdaxianerplus.storeport.core.exception.StorageProfileNotFoundException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
@@ -191,7 +192,15 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private StorageProfile resolveProfile(String profileId) {
-        return requireProfile(profileResolver.resolve(requireProfileId(profileId)));
+        String checkedProfileId = requireProfileId(profileId);
+        StorageProfile resolvedProfile = profileResolver.resolve(checkedProfileId);
+
+        // 解析器未命中 profile 时统一抛出领域异常，避免向上暴露底层空值校验细节。
+        if (resolvedProfile == null) {
+            throw new StorageProfileNotFoundException("profile not found: " + checkedProfileId);
+        } else {
+            return resolvedProfile;
+        }
     }
 
     /**

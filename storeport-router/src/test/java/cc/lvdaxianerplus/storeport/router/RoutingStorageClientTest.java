@@ -115,6 +115,26 @@ class RoutingStorageClientTest {
     }
 
     /**
+     * 验证 profileResolver 返回空值时会转换为领域异常。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullProfileResolvedFromProfileId() {
+        RoutingStorageClient client = createClient(
+            Map.of(PROVIDER_TYPE, new StubProvider()),
+            profileId -> null
+        );
+
+        StorageProfileNotFoundException error = assertThrows(StorageProfileNotFoundException.class, () ->
+            client.exists(PROFILE_ID, new ExistsObjectRequest(OBJECT_KEY))
+        );
+
+        assertEquals("profile not found: " + PROFILE_ID, error.getMessage());
+    }
+
+    /**
      * 构建测试 profile。
      *
      * @param profileId profile 标识
