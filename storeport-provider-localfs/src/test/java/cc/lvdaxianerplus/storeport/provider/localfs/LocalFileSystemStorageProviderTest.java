@@ -28,6 +28,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -472,6 +474,55 @@ class LocalFileSystemStorageProviderTest {
     }
 
     /**
+     * 验证跨进程的同一对象键写入也会串行执行。
+     *
+     * @throws Exception 进程执行失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldSerializeConcurrentWritesAcrossProcessesForSameObjectKey() throws Exception {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        String objectKey = "images/cross-process-write.txt";
+        Path startedFile = tempDir.resolve("put-started.flag");
+        Path releaseFile = tempDir.resolve("put-release.flag");
+        CountDownLatch secondWriteFinished = new CountDownLatch(1);
+        AtomicReference<Throwable> secondWriteError = new AtomicReference<>();
+        Process process = startBlockingPutProcess(objectKey, startedFile, releaseFile);
+        Thread secondWriter = new Thread(() -> {
+            runPut(provider, profile, createTextRequest(objectKey, "second", Map.of("author", "second"), true), secondWriteError);
+            secondWriteFinished.countDown();
+        }, "localfs-cross-process-writer");
+
+        try {
+            assertTrue(waitForFile(startedFile, 2_000L));
+            secondWriter.start();
+            assertFalse(secondWriteFinished.await(200, TimeUnit.MILLISECONDS));
+
+            Files.createFile(releaseFile);
+            int exitCode = process.waitFor();
+            secondWriter.join();
+
+            assertEquals(0, exitCode, readProcessOutput(process));
+            assertNoThreadFailure(secondWriteError);
+
+            try (StoredObject object = provider.get(profile, new GetObjectRequest(objectKey))) {
+                assertEquals("second", new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
+                assertEquals("second", object.metadata().get("author"));
+            }
+
+            ObjectMetadata metadata = provider.stat(profile, new StatObjectRequest(objectKey));
+            assertEquals("second", metadata.metadata().get("author"));
+            assertEquals(sha256Hex("second"), metadata.etag());
+        } finally {
+            Files.deleteIfExists(releaseFile);
+            Files.deleteIfExists(startedFile);
+            process.destroyForcibly();
+        }
+    }
+
+    /**
      * 构建测试 profile。
      *
      * @return 测试 profile
@@ -604,6 +655,73 @@ class LocalFileSystemStorageProviderTest {
             assertTrue(true);
         } else {
             throw new AssertionError(error);
+        }
+    }
+
+    /**
+     * 启动阻塞写入的辅助进程。
+     *
+     * @param objectKey 对象键
+     * @param startedFile 开始标记文件
+     * @param releaseFile 释放阻塞文件
+     * @return 已启动进程
+     * @throws IOException 启动失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Process startBlockingPutProcess(String objectKey, Path startedFile, Path releaseFile) throws IOException {
+        String javaExecutable = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String classpath = System.getProperty("java.class.path");
+        List<String> command = new ArrayList<>();
+        command.add(javaExecutable);
+        command.add("-cp");
+        command.add(classpath);
+        command.add("cc.lvdaxianerplus.storeport.provider.localfs.LocalFsBlockingPutRunner");
+        command.add(tempDir.toString());
+        command.add(BUCKET);
+        command.add(objectKey);
+        command.add(startedFile.toString());
+        command.add(releaseFile.toString());
+
+        return new ProcessBuilder(command).redirectErrorStream(true).start();
+    }
+
+    /**
+     * 等待文件在限定时间内出现。
+     *
+     * @param path 目标文件
+     * @param timeoutMillis 超时时间
+     * @return 出现返回 true，否则返回 false
+     * @throws InterruptedException 等待中断时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private boolean waitForFile(Path path, long timeoutMillis) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+
+        while (System.nanoTime() < deadline) {
+            if (Files.exists(path)) {
+                return true;
+            } else {
+                TimeUnit.MILLISECONDS.sleep(20L);
+            }
+        }
+
+        return Files.exists(path);
+    }
+
+    /**
+     * 读取进程输出，便于断言失败时诊断。
+     *
+     * @param process 子进程
+     * @return 进程输出文本
+     * @throws IOException 读取失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private String readProcessOutput(Process process) throws IOException {
+        try (InputStream inputStream = process.getInputStream()) {
+            return new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 

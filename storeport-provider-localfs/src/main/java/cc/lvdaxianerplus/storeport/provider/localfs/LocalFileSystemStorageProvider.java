@@ -31,6 +31,8 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -86,9 +88,10 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         PutObjectRequest checkedRequest = requirePutRequest(request);
         Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
         Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
+        Path lockPath = paths.lockPath(profile, checkedRequest.objectKey());
 
         try {
-            return withObjectLock(targetPath, () -> putLocked(checkedRequest, targetPath, metadataPath));
+            return withObjectLock(targetPath, () -> withFileLock(lockPath, () -> putLocked(checkedRequest, targetPath, metadataPath)));
         } catch (AccessDeniedException error) {
             throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (IOException error) {
@@ -167,9 +170,13 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         GetObjectRequest checkedRequest = requireGetRequest(request);
         Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
         Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
+        Path lockPath = paths.lockPath(profile, checkedRequest.objectKey());
 
         try {
-            return withObjectLock(targetPath, () -> readStoredObject(targetPath, metadataPath, checkedRequest.objectKey()));
+            return withObjectLock(
+                targetPath,
+                () -> withFileLock(lockPath, () -> readStoredObject(targetPath, metadataPath, checkedRequest.objectKey()))
+            );
         } catch (NoSuchFileException error) {
             throw new StorageNotFoundException("object not found: " + checkedRequest.objectKey(), error);
         } catch (AccessDeniedException error) {
@@ -192,11 +199,14 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         DeleteObjectRequest checkedRequest = requireDeleteRequest(request);
         Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
         Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
+        Path lockPath = paths.lockPath(profile, checkedRequest.objectKey());
 
         try {
             withObjectLock(targetPath, () -> {
-                deleteRegularFileIfExists(targetPath);
-                deleteRegularFileIfExists(metadataPath);
+                withFileLock(lockPath, () -> {
+                    deleteRegularFileIfExists(targetPath);
+                    deleteRegularFileIfExists(metadataPath);
+                });
             });
         } catch (AccessDeniedException error) {
             throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
@@ -218,9 +228,10 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     public boolean exists(StorageProfile profile, ExistsObjectRequest request) {
         ExistsObjectRequest checkedRequest = requireExistsRequest(request);
         Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
+        Path lockPath = paths.lockPath(profile, checkedRequest.objectKey());
 
         try {
-            return withObjectLock(targetPath, () -> findRegularFileAttributes(targetPath).isPresent());
+            return withObjectLock(targetPath, () -> withFileLock(lockPath, () -> findRegularFileAttributes(targetPath).isPresent()));
         } catch (AccessDeniedException error) {
             throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (SecurityException error) {
@@ -244,9 +255,13 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         StatObjectRequest checkedRequest = requireStatRequest(request);
         Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
         Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
+        Path lockPath = paths.lockPath(profile, checkedRequest.objectKey());
 
         try {
-            return withObjectLock(targetPath, () -> readObjectMetadata(targetPath, metadataPath, checkedRequest.objectKey()));
+            return withObjectLock(
+                targetPath,
+                () -> withFileLock(lockPath, () -> readObjectMetadata(targetPath, metadataPath, checkedRequest.objectKey()))
+            );
         } catch (NoSuchFileException error) {
             throw new StorageNotFoundException("object not found: " + checkedRequest.objectKey(), error);
         } catch (AccessDeniedException error) {
@@ -826,6 +841,45 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         }
 
         return objectLocks;
+    }
+
+    /**
+     * 在锁文件保护下执行带返回值操作。
+     *
+     * @param lockPath 锁文件路径
+     * @param supplier 受保护操作
+     * @param <T> 返回值类型
+     * @return 操作结果
+     * @throws IOException 获取文件锁或执行失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private <T> T withFileLock(Path lockPath, StorageIoSupplier<T> supplier) throws IOException {
+        createParentDirectories(lockPath);
+
+        try (FileChannel fileChannel = FileChannel.open(
+            lockPath,
+            StandardOpenOption.CREATE,
+            StandardOpenOption.WRITE
+        ); FileLock ignored = fileChannel.lock()) {
+            return supplier.get();
+        }
+    }
+
+    /**
+     * 在锁文件保护下执行无返回值操作。
+     *
+     * @param lockPath 锁文件路径
+     * @param runnable 受保护操作
+     * @throws IOException 获取文件锁或执行失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void withFileLock(Path lockPath, StorageIoRunnable runnable) throws IOException {
+        withFileLock(lockPath, () -> {
+            runnable.run();
+            return null;
+        });
     }
 
     /**

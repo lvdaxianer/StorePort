@@ -17,6 +17,7 @@ import java.nio.file.Path;
 final class LocalFsPaths {
 
     private static final String ROOT_DIR_PROPERTY = "rootDir";
+    private static final String LOCK_SUFFIX = ".storeport.lock";
     private static final String METADATA_SUFFIX = ".storeport.meta";
 
     /**
@@ -101,6 +102,20 @@ final class LocalFsPaths {
     Path metadataPath(StorageProfile profile, String objectKey) {
         Path objectPath = objectPath(profile, objectKey);
         return objectPath.resolveSibling(objectPath.getFileName().toString() + METADATA_SUFFIX);
+    }
+
+    /**
+     * 解析对象锁文件路径。
+     *
+     * @param profile 存储 profile，不能为空
+     * @param objectKey 对象键，不能为空白
+     * @return 锁文件路径
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    Path lockPath(StorageProfile profile, String objectKey) {
+        Path objectPath = objectPath(profile, objectKey);
+        return objectPath.resolveSibling(objectPath.getFileName().toString() + LOCK_SUFFIX);
     }
 
     /**
