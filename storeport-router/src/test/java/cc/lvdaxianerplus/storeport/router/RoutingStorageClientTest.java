@@ -43,17 +43,13 @@ class RoutingStorageClientTest {
     @Test
     void shouldRouteByProfileId() {
         StorageProfile profile = createProfile(PROFILE_ID, PROVIDER_TYPE);
-
-        RoutingStorageClient client = new RoutingStorageClient(
-            new DefaultStorageRouter(Map.of("stub", new StubProvider())),
-            profileId -> {
-                if (PROFILE_ID.equals(profileId)) {
-                    return profile;
-                } else {
-                    throw new StorageProfileNotFoundException("profile not found: " + profileId);
-                }
+        RoutingStorageClient client = createClient(Map.of(PROVIDER_TYPE, new StubProvider()), profileId -> {
+            if (PROFILE_ID.equals(profileId)) {
+                return profile;
+            } else {
+                throw new StorageProfileNotFoundException("profile not found: " + profileId);
             }
-        );
+        });
 
         PutObjectResult result = client.put(PROFILE_ID, createTextRequest(OBJECT_KEY, "x", true));
 
@@ -69,8 +65,7 @@ class RoutingStorageClientTest {
     @Test
     void shouldRejectUnknownProviderType() {
         StorageProfile profile = createProfile("broken", "missing");
-
-        RoutingStorageClient client = new RoutingStorageClient(new DefaultStorageRouter(Map.of()), profileId -> profile);
+        RoutingStorageClient client = createClient(Map.of(), profileId -> profile);
 
         assertThrows(StorageInvalidConfigException.class, () ->
             client.exists(profile, new ExistsObjectRequest(OBJECT_KEY))
@@ -85,8 +80,8 @@ class RoutingStorageClientTest {
      */
     @Test
     void shouldRejectBlankProfileId() {
-        RoutingStorageClient client = new RoutingStorageClient(
-            new DefaultStorageRouter(Map.of(PROVIDER_TYPE, new StubProvider())),
+        RoutingStorageClient client = createClient(
+            Map.of(PROVIDER_TYPE, new StubProvider()),
             profileId -> createProfile(PROFILE_ID, PROVIDER_TYPE)
         );
 
@@ -134,6 +129,22 @@ class RoutingStorageClientTest {
             Map.of(),
             overwrite
         );
+    }
+
+    /**
+     * 构建路由客户端。
+     *
+     * @param providers provider 注册表
+     * @param profileResolver profile 解析器
+     * @return 路由客户端
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private RoutingStorageClient createClient(
+        Map<String, StorageProvider> providers,
+        cc.lvdaxianerplus.storeport.core.StorageProfileResolver profileResolver
+    ) {
+        return new RoutingStorageClient(new DefaultStorageRouter(providers), profileResolver);
     }
 
     /**

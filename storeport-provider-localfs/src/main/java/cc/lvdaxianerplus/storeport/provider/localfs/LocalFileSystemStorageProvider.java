@@ -75,9 +75,10 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     public PutObjectResult put(StorageProfile profile, PutObjectRequest request) {
         Path targetPath = paths.objectPath(profile, request.objectKey());
         Path metadataPath = paths.metadataPath(profile, request.objectKey());
-        ExistingObjectBackup backup = prepareBackup(targetPath, metadataPath, request.overwrite());
+        ExistingObjectBackup backup = ExistingObjectBackup.empty();
 
         try {
+            backup = prepareBackup(targetPath, metadataPath, request.overwrite());
             long storedLength = storeContent(request, targetPath, metadataPath);
             writeMetadata(request, metadataPath);
             cleanupBackup(backup);
@@ -561,17 +562,14 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @param metadataPath 元数据文件路径
      * @param overwrite 是否允许覆盖
      * @return 备份结果
+     * @throws IOException 备份失败时抛出
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private ExistingObjectBackup prepareBackup(Path targetPath, Path metadataPath, boolean overwrite) {
+    private ExistingObjectBackup prepareBackup(Path targetPath, Path metadataPath, boolean overwrite) throws IOException {
         // 仅覆盖场景需要备份旧对象，新写入失败时直接删除新文件即可回滚。
         if (overwrite) {
-            try {
-                return backupExistingObject(targetPath, metadataPath);
-            } catch (IOException error) {
-                throw new StorageOperationException("failed to prepare overwrite backup: " + targetPath.getFileName(), error);
-            }
+            return backupExistingObject(targetPath, metadataPath);
         } else {
             return ExistingObjectBackup.empty();
         }
