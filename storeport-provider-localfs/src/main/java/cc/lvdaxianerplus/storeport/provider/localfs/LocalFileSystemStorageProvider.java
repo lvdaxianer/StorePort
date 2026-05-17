@@ -75,16 +75,21 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     public PutObjectResult put(StorageProfile profile, PutObjectRequest request) {
         Path targetPath = paths.objectPath(profile, request.objectKey());
         Path metadataPath = paths.metadataPath(profile, request.objectKey());
+        ExistingObjectBackup backup = prepareBackup(targetPath, metadataPath, request.overwrite());
 
         try {
             long storedLength = storeContent(request, targetPath, metadataPath);
             writeMetadata(request, metadataPath);
+            cleanupBackup(backup);
             return new PutObjectResult(request.objectKey(), null, storedLength, request.contentType());
         } catch (FileAlreadyExistsException error) {
+            rollbackFailedWrite(targetPath, metadataPath, backup, error);
             throw new StorageConflictException("object already exists: " + request.objectKey(), error);
         } catch (AccessDeniedException error) {
+            rollbackFailedWrite(targetPath, metadataPath, backup, error);
             throw new StorageAccessDeniedException("access denied for object: " + request.objectKey(), error);
         } catch (IOException error) {
+            rollbackFailedWrite(targetPath, metadataPath, backup, error);
             throw new StorageOperationException("failed to store object: " + request.objectKey(), error);
         }
     }
@@ -551,6 +556,174 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     }
 
     /**
+     * 在覆盖写入前准备旧对象备份。
+     *
+     * @param targetPath 内容文件路径
+     * @param metadataPath 元数据文件路径
+     * @param overwrite 是否允许覆盖
+     * @return 备份结果
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private ExistingObjectBackup prepareBackup(Path targetPath, Path metadataPath, boolean overwrite) {
+        // 仅覆盖场景需要备份旧对象，新写入失败时直接删除新文件即可回滚。
+        if (overwrite) {
+            try {
+                return backupExistingObject(targetPath, metadataPath);
+            } catch (IOException error) {
+                throw new StorageOperationException("failed to prepare overwrite backup: " + targetPath.getFileName(), error);
+            }
+        } else {
+            return ExistingObjectBackup.empty();
+        }
+    }
+
+    /**
+     * 备份当前对象内容与元数据文件。
+     *
+     * @param targetPath 内容文件路径
+     * @param metadataPath 元数据文件路径
+     * @return 备份结果
+     * @throws IOException 备份失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private ExistingObjectBackup backupExistingObject(Path targetPath, Path metadataPath) throws IOException {
+        Optional<Path> contentBackupPath = Optional.empty();
+        Optional<Path> metadataBackupPath = Optional.empty();
+
+        try {
+            contentBackupPath = moveToBackupIfExists(targetPath);
+            metadataBackupPath = moveToBackupIfExists(metadataPath);
+            return new ExistingObjectBackup(contentBackupPath, metadataBackupPath);
+        } catch (IOException error) {
+            restoreBackupPath(contentBackupPath, targetPath, error);
+            restoreBackupPath(metadataBackupPath, metadataPath, error);
+            throw error;
+        }
+    }
+
+    /**
+     * 当源路径存在时移动到备份路径。
+     *
+     * @param sourcePath 原始路径
+     * @return 备份路径，若源路径不存在则返回空
+     * @throws IOException 移动失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Optional<Path> moveToBackupIfExists(Path sourcePath) throws IOException {
+        Path backupPath = createBackupPath(sourcePath);
+
+        try {
+            Files.move(sourcePath, backupPath);
+            return Optional.of(backupPath);
+        } catch (NoSuchFileException error) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 创建用于备份的同目录唯一路径。
+     *
+     * @param sourcePath 原始路径
+     * @return 备份路径
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Path createBackupPath(Path sourcePath) {
+        String fileName = sourcePath.getFileName().toString();
+        return sourcePath.resolveSibling(fileName + TEMP_FILE_SUFFIX + "." + System.nanoTime() + ".bak");
+    }
+
+    /**
+     * 在写入失败后回滚已落盘对象。
+     *
+     * @param targetPath 内容文件路径
+     * @param metadataPath 元数据文件路径
+     * @param backup 旧对象备份
+     * @param originalError 原始异常
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void rollbackFailedWrite(
+        Path targetPath,
+        Path metadataPath,
+        ExistingObjectBackup backup,
+        IOException originalError
+    ) {
+        deletePathIfExists(targetPath, originalError);
+        deletePathIfExists(metadataPath, originalError);
+        restoreBackupPath(backup.contentBackupPath(), targetPath, originalError);
+        restoreBackupPath(backup.metadataBackupPath(), metadataPath, originalError);
+    }
+
+    /**
+     * 清理成功提交后不再需要的备份文件。
+     *
+     * @param backup 旧对象备份
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void cleanupBackup(ExistingObjectBackup backup) {
+        // 备份已无用途时直接删除，避免磁盘上残留历史临时文件。
+        backup.contentBackupPath().ifPresent(this::deleteBackupQuietly);
+        backup.metadataBackupPath().ifPresent(this::deleteBackupQuietly);
+    }
+
+    /**
+     * 恢复备份路径到原始位置。
+     *
+     * @param backupPath 备份路径
+     * @param targetPath 原始路径
+     * @param originalError 原始异常
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void restoreBackupPath(Optional<Path> backupPath, Path targetPath, IOException originalError) {
+        if (backupPath.isPresent()) {
+            try {
+                Files.move(backupPath.get(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException restoreError) {
+                originalError.addSuppressed(restoreError);
+            }
+        } else {
+            // 没有历史文件需要恢复时保持空分支显式。
+        }
+    }
+
+    /**
+     * 删除指定路径并将失败信息附加到原始异常。
+     *
+     * @param path 需要删除的路径
+     * @param originalError 原始异常
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void deletePathIfExists(Path path, IOException originalError) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException cleanupError) {
+            originalError.addSuppressed(cleanupError);
+        }
+    }
+
+    /**
+     * 删除成功提交后残留的备份路径。
+     *
+     * @param backupPath 备份路径
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void deleteBackupQuietly(Path backupPath) {
+        try {
+            Files.deleteIfExists(backupPath);
+        } catch (IOException error) {
+            // 成功路径上的备份清理失败不影响主流程，保持静默避免污染调用方。
+        }
+    }
+
+    /**
      * 旁路元数据读取结果。
      *
      * @param contentType 内容类型
@@ -559,5 +732,27 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private record StoredObjectMetadata(String contentType, Map<String, String> metadata) {
+    }
+
+    /**
+     * 覆盖写入时保存旧对象内容与元数据的备份信息。
+     *
+     * @param contentBackupPath 旧内容备份路径
+     * @param metadataBackupPath 旧元数据备份路径
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private record ExistingObjectBackup(Optional<Path> contentBackupPath, Optional<Path> metadataBackupPath) {
+
+        /**
+         * 构建空备份信息。
+         *
+         * @return 空备份
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        private static ExistingObjectBackup empty() {
+            return new ExistingObjectBackup(Optional.empty(), Optional.empty());
+        }
     }
 }

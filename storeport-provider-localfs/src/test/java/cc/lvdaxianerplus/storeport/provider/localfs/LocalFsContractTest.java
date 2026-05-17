@@ -26,6 +26,8 @@ class LocalFsContractTest extends StorageProviderContract {
     @TempDir
     Path tempDir;
 
+    private final StorageProvider provider = new LocalFileSystemStorageProvider();
+
     /**
      * 构建共享契约上下文。
      *
@@ -35,7 +37,7 @@ class LocalFsContractTest extends StorageProviderContract {
      */
     @Override
     protected StorageProviderContractContext context() {
-        return new LocalContractContext(createValidProfile(), createInvalidProfile());
+        return new LocalContractContext(provider, createValidProfile(), createInvalidProfile());
     }
 
     /**
@@ -46,12 +48,7 @@ class LocalFsContractTest extends StorageProviderContract {
      * @date 2026-05-17
      */
     private StorageProfile createValidProfile() {
-        return StorageProfile.builder()
-            .profileId(VALID_PROFILE_ID)
-            .providerType(PROVIDER_TYPE)
-            .bucket(BUCKET)
-            .properties(Map.of(ROOT_DIR_PROPERTY, tempDir.toString()))
-            .build();
+        return createProfile(VALID_PROFILE_ID, Map.of(ROOT_DIR_PROPERTY, tempDir.toString()));
     }
 
     /**
@@ -62,11 +59,24 @@ class LocalFsContractTest extends StorageProviderContract {
      * @date 2026-05-17
      */
     private StorageProfile createInvalidProfile() {
+        return createProfile(INVALID_PROFILE_ID, Map.of());
+    }
+
+    /**
+     * 按给定属性构建 profile。
+     *
+     * @param profileId profile 标识
+     * @param properties profile 属性
+     * @return profile 对象
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProfile createProfile(String profileId, Map<String, String> properties) {
         return StorageProfile.builder()
-            .profileId(INVALID_PROFILE_ID)
+            .profileId(profileId)
             .providerType(PROVIDER_TYPE)
             .bucket(BUCKET)
-            .properties(Map.of())
+            .properties(properties)
             .build();
     }
 
@@ -78,18 +88,21 @@ class LocalFsContractTest extends StorageProviderContract {
      */
     private static final class LocalContractContext implements StorageProviderContractContext {
 
+        private final StorageProvider provider;
         private final StorageProfile validProfile;
         private final StorageProfile invalidProfile;
 
         /**
          * 创建上下文对象。
          *
+         * @param provider 被测 provider
          * @param validProfile 有效 profile
          * @param invalidProfile 非法 profile
          * @author lvdaxianerplus
          * @date 2026-05-17
          */
-        private LocalContractContext(StorageProfile validProfile, StorageProfile invalidProfile) {
+        private LocalContractContext(StorageProvider provider, StorageProfile validProfile, StorageProfile invalidProfile) {
+            this.provider = provider;
             this.validProfile = validProfile;
             this.invalidProfile = invalidProfile;
         }
@@ -103,7 +116,7 @@ class LocalFsContractTest extends StorageProviderContract {
          */
         @Override
         public StorageProvider provider() {
-            return new LocalFileSystemStorageProvider();
+            return provider;
         }
 
         /**

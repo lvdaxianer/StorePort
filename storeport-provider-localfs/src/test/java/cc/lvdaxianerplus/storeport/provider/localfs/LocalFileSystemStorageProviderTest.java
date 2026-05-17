@@ -10,6 +10,7 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageConflictException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidConfigException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidRequestException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
+import cc.lvdaxianerplus.storeport.core.exception.StorageOperationException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
@@ -21,6 +22,7 @@ import cc.lvdaxianerplus.storeport.core.model.StoredObject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -52,7 +54,7 @@ class LocalFileSystemStorageProviderTest {
      */
     @Test
     void shouldStoreAndReadHierarchicalObjectKey() throws IOException {
-        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        LocalFileSystemStorageProvider provider = provider();
         StorageProfile profile = createProfile();
         String objectKey = "images/2026/a.txt";
 
@@ -80,7 +82,7 @@ class LocalFileSystemStorageProviderTest {
      */
     @Test
     void shouldRejectPathTraversal() {
-        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        LocalFileSystemStorageProvider provider = provider();
         StorageProfile profile = createProfile();
 
         assertThrows(StorageInvalidRequestException.class, () ->
@@ -96,7 +98,7 @@ class LocalFileSystemStorageProviderTest {
      */
     @Test
     void shouldRejectInvalidObjectKeyCharacters() {
-        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        LocalFileSystemStorageProvider provider = provider();
         StorageProfile profile = createProfile();
 
         assertThrows(StorageInvalidRequestException.class, () ->
@@ -112,7 +114,7 @@ class LocalFileSystemStorageProviderTest {
      */
     @Test
     void shouldRejectInvalidRootDirectoryConfiguration() {
-        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        LocalFileSystemStorageProvider provider = provider();
         StorageProfile profile = StorageProfile.builder()
             .profileId(PROFILE_ID)
             .providerType(PROVIDER_TYPE)
@@ -133,7 +135,7 @@ class LocalFileSystemStorageProviderTest {
      */
     @Test
     void shouldDeleteStoredObject() {
-        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        LocalFileSystemStorageProvider provider = provider();
         StorageProfile profile = createProfile();
         String objectKey = "images/delete-me.txt";
 
@@ -155,7 +157,7 @@ class LocalFileSystemStorageProviderTest {
      */
     @Test
     void shouldRejectOverwriteWhenObjectAlreadyExists() {
-        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        LocalFileSystemStorageProvider provider = provider();
         StorageProfile profile = createProfile();
         String objectKey = "images/existing.txt";
 
@@ -174,7 +176,7 @@ class LocalFileSystemStorageProviderTest {
      */
     @Test
     void shouldReturnActualStoredLength() {
-        LocalFileSystemStorageProvider provider = new LocalFileSystemStorageProvider();
+        LocalFileSystemStorageProvider provider = provider();
         StorageProfile profile = createProfile();
 
         PutObjectResult result = provider.put(profile, new PutObjectRequest(
@@ -187,6 +189,28 @@ class LocalFileSystemStorageProviderTest {
         ));
 
         assertEquals(5L, result.contentLength());
+    }
+
+    /**
+     * 验证元数据写入失败时会回滚新创建对象。
+     *
+     * @throws IOException 预置失败环境时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRollbackNewObjectWhenMetadataWriteFails() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        String objectKey = "images/metadata-failure.txt";
+        Path metadataPath = metadataPath(profile, objectKey);
+        Files.createDirectories(metadataPath);
+
+        assertThrows(StorageOperationException.class, () ->
+            provider.put(profile, createTextRequest(objectKey, "hello", Map.of("author", "codex"), false))
+        );
+
+        assertFalse(provider.exists(profile, new ExistsObjectRequest(objectKey)));
     }
 
     /**
@@ -203,6 +227,30 @@ class LocalFileSystemStorageProviderTest {
             .bucket(BUCKET)
             .properties(Map.of(ROOT_DIR_PROPERTY, tempDir.toString()))
             .build();
+    }
+
+    /**
+     * 创建被测 provider。
+     *
+     * @return 本地文件系统 provider
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private LocalFileSystemStorageProvider provider() {
+        return new LocalFileSystemStorageProvider();
+    }
+
+    /**
+     * 解析对象对应的元数据路径。
+     *
+     * @param profile 存储 profile
+     * @param objectKey 对象键
+     * @return 元数据文件路径
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private Path metadataPath(StorageProfile profile, String objectKey) {
+        return new LocalFsPaths().metadataPath(profile, objectKey);
     }
 
     /**
