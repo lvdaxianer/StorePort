@@ -100,6 +100,23 @@ public abstract class StorageProviderContract {
     }
 
     /**
+     * 验证空 profile 会优先触发参数校验。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullProfile() {
+        StorageProviderContractContext checkedContext = context();
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            provider(checkedContext).exists(null, new ExistsObjectRequest(buildObjectKey(checkedContext, "null-profile.txt")))
+        );
+
+        assertEquals("profile must not be null", error.getMessage());
+    }
+
+    /**
      * 验证空请求会优先触发参数校验。
      *
      * @author lvdaxianerplus
