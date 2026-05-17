@@ -1,5 +1,8 @@
 package cc.lvdaxianerplus.storeport.provider.localfs;
 
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.immutableStringMap;
+import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.normalizeOptionalText;
+
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProvider;
 import cc.lvdaxianerplus.storeport.core.exception.StorageAccessDeniedException;
@@ -357,7 +360,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     private StoredObjectMetadata readMetadata(Path metadataPath) throws IOException {
         Properties properties = loadMetadataProperties(metadataPath);
         Map<String, String> metadata = extractMetadata(properties);
-        return new StoredObjectMetadata(normalize(properties.getProperty(CONTENT_TYPE_PROPERTY)), Map.copyOf(metadata));
+        return new StoredObjectMetadata(normalizeOptionalText(properties.getProperty(CONTENT_TYPE_PROPERTY)), immutableStringMap(metadata));
     }
 
     /**
@@ -393,7 +396,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private Map<String, String> extractMetadata(Properties properties) {
-        Map<String, String> metadata = new LinkedHashMap<>();
+        Map<String, String> metadata = createMetadataMap(properties);
 
         for (String propertyName : properties.stringPropertyNames()) {
             // 只提取 metadata 前缀字段，避免污染保留属性
@@ -420,14 +423,9 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     private StoredObject readStoredObject(Path targetPath, Path metadataPath, String objectKey) throws IOException {
         ensureObjectExists(targetPath, objectKey);
+        long contentLength = Files.size(targetPath);
         StoredObjectMetadata metadata = readMetadata(metadataPath);
-        return new StoredObject(
-            objectKey,
-            Files.newInputStream(targetPath, StandardOpenOption.READ),
-            Files.size(targetPath),
-            metadata.contentType(),
-            metadata.metadata()
-        );
+        return openStoredObject(targetPath, objectKey, contentLength, metadata);
     }
 
     /**
@@ -444,10 +442,11 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     private ObjectMetadata readObjectMetadata(Path targetPath, Path metadataPath, String objectKey) throws IOException {
         ensureObjectExists(targetPath, objectKey);
         FileTime lastModifiedTime = Files.getLastModifiedTime(targetPath);
+        long contentLength = Files.size(targetPath);
         StoredObjectMetadata metadata = readMetadata(metadataPath);
         return new ObjectMetadata(
             objectKey,
-            Files.size(targetPath),
+            contentLength,
             metadata.contentType(),
             null,
             Instant.ofEpochMilli(lastModifiedTime.toMillis()),
@@ -500,20 +499,55 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     }
 
     /**
-     * 规范化可选文本字段。
+     * 根据属性数量预估元数据 Map 容量。
      *
-     * @param value 输入值
-     * @return 空白值返回 null，其余原样返回
+     * @param properties 属性对象
+     * @return 预估后的可变 Map
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private String normalize(String value) {
-        // 统一空白文本处理，避免返回空字符串污染上层语义
-        if (value == null || value.isBlank()) {
-            return null;
+    private Map<String, String> createMetadataMap(Properties properties) {
+        int capacity = calculateMapCapacity(properties.size());
+        return new LinkedHashMap<>(capacity);
+    }
+
+    /**
+     * 计算 HashMap 建议初始容量。
+     *
+     * @param elementCount 元素数量
+     * @return 建议容量
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private int calculateMapCapacity(int elementCount) {
+        // 至少保留默认最小容量，避免小集合被算成 0 导致再次扩容。
+        if (elementCount <= 0) {
+            return 1;
         } else {
-            return value;
+            return Math.max(1, (int) Math.ceil(elementCount / 0.75D));
         }
+    }
+
+    /**
+     * 打开对象输入流并构建读取结果。
+     *
+     * @param targetPath 对象文件路径
+     * @param objectKey 对象键
+     * @param contentLength 内容长度
+     * @param metadata 元数据读取结果
+     * @return 存储对象结果
+     * @throws IOException 打开流失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StoredObject openStoredObject(
+        Path targetPath,
+        String objectKey,
+        long contentLength,
+        StoredObjectMetadata metadata
+    ) throws IOException {
+        InputStream inputStream = Files.newInputStream(targetPath, StandardOpenOption.READ);
+        return new StoredObject(objectKey, inputStream, contentLength, metadata.contentType(), metadata.metadata());
     }
 
     /**

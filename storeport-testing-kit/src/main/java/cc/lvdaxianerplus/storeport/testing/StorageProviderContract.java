@@ -8,6 +8,8 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageConflictException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidConfigException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidRequestException;
 import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
+import cc.lvdaxianerplus.storeport.core.StorageProvider;
+import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
@@ -51,11 +53,12 @@ public abstract class StorageProviderContract {
      */
     @Test
     void shouldUploadAndDownloadObject() throws Exception {
-        String objectKey = context().keyPrefix() + "/upload-download.txt";
+        StorageProviderContractContext checkedContext = context();
+        String objectKey = buildObjectKey(checkedContext, "upload-download.txt");
 
         putTextObject(objectKey, CONTENT_HELLO, Map.of("case", CONTRACT_VALUE), true);
 
-        try (StoredObject object = context().provider().get(context().validProfile(), new GetObjectRequest(objectKey))) {
+        try (StoredObject object = provider(checkedContext).get(validProfile(checkedContext), new GetObjectRequest(objectKey))) {
             assertEquals(CONTENT_HELLO, new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
             assertEquals(TEXT_PLAIN, object.contentType());
             assertEquals(CONTRACT_VALUE, object.metadata().get("case"));
@@ -70,15 +73,16 @@ public abstract class StorageProviderContract {
      */
     @Test
     void shouldStatUploadedObject() {
-        String objectKey = context().keyPrefix() + "/stat.txt";
+        StorageProviderContractContext checkedContext = context();
+        String objectKey = buildObjectKey(checkedContext, "stat.txt");
 
         putTextObject(objectKey, CONTENT_HELLO, Map.of("source", CONTRACT_VALUE), true);
 
-        ObjectMetadata metadata = context().provider().stat(context().validProfile(), new StatObjectRequest(objectKey));
+        ObjectMetadata metadata = provider(checkedContext).stat(validProfile(checkedContext), new StatObjectRequest(objectKey));
         assertEquals(contentLength(CONTENT_HELLO), metadata.contentLength());
         assertEquals(TEXT_PLAIN, metadata.contentType());
         assertEquals(CONTRACT_VALUE, metadata.metadata().get("source"));
-        assertTrue(context().provider().exists(context().validProfile(), new ExistsObjectRequest(objectKey)));
+        assertTrue(provider(checkedContext).exists(validProfile(checkedContext), new ExistsObjectRequest(objectKey)));
     }
 
     /**
@@ -89,8 +93,9 @@ public abstract class StorageProviderContract {
      */
     @Test
     void shouldRejectInvalidProfile() {
+        StorageProviderContractContext checkedContext = context();
         assertThrows(StorageInvalidConfigException.class, () ->
-            context().provider().exists(context().invalidProfile(), new ExistsObjectRequest(context().keyPrefix() + "/bad.txt"))
+            provider(checkedContext).exists(invalidProfile(checkedContext), new ExistsObjectRequest(buildObjectKey(checkedContext, "bad.txt")))
         );
     }
 
@@ -102,8 +107,9 @@ public abstract class StorageProviderContract {
      */
     @Test
     void shouldRejectIllegalPathTraversal() {
+        StorageProviderContractContext checkedContext = context();
         assertThrows(StorageInvalidRequestException.class, () ->
-            context().provider().get(context().validProfile(), new GetObjectRequest("../escape.txt"))
+            provider(checkedContext).get(validProfile(checkedContext), new GetObjectRequest("../escape.txt"))
         );
     }
 
@@ -115,8 +121,9 @@ public abstract class StorageProviderContract {
      */
     @Test
     void shouldRaiseNotFoundForMissingObject() {
+        StorageProviderContractContext checkedContext = context();
         assertThrows(StorageNotFoundException.class, () ->
-            context().provider().get(context().validProfile(), new GetObjectRequest(context().keyPrefix() + "/missing.txt"))
+            provider(checkedContext).get(validProfile(checkedContext), new GetObjectRequest(buildObjectKey(checkedContext, "missing.txt")))
         );
     }
 
@@ -128,7 +135,8 @@ public abstract class StorageProviderContract {
      */
     @Test
     void shouldRejectOverwriteWhenDisabled() {
-        String objectKey = context().keyPrefix() + "/overwrite.txt";
+        StorageProviderContractContext checkedContext = context();
+        String objectKey = buildObjectKey(checkedContext, "overwrite.txt");
 
         putTextObject(objectKey, CONTENT_FIRST, Map.of(), true);
 
@@ -148,7 +156,8 @@ public abstract class StorageProviderContract {
      * @date 2026-05-17
      */
     private void putTextObject(String objectKey, String content, Map<String, String> metadata, boolean overwrite) {
-        context().provider().put(context().validProfile(), createTextRequest(objectKey, content, metadata, overwrite));
+        StorageProviderContractContext checkedContext = context();
+        provider(checkedContext).put(validProfile(checkedContext), createTextRequest(objectKey, content, metadata, overwrite));
     }
 
     /**
@@ -189,5 +198,54 @@ public abstract class StorageProviderContract {
      */
     private long contentLength(String content) {
         return content.getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    /**
+     * 构建带前缀的对象键。
+     *
+     * @param context 契约测试上下文
+     * @param suffix 对象键后缀
+     * @return 完整对象键
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private String buildObjectKey(StorageProviderContractContext context, String suffix) {
+        return context.keyPrefix() + "/" + suffix;
+    }
+
+    /**
+     * 获取被测 provider。
+     *
+     * @param context 契约测试上下文
+     * @return 被测 provider
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProvider provider(StorageProviderContractContext context) {
+        return context.provider();
+    }
+
+    /**
+     * 获取有效 profile。
+     *
+     * @param context 契约测试上下文
+     * @return 有效 profile
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProfile validProfile(StorageProviderContractContext context) {
+        return context.validProfile();
+    }
+
+    /**
+     * 获取非法 profile。
+     *
+     * @param context 契约测试上下文
+     * @return 非法 profile
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private StorageProfile invalidProfile(StorageProviderContractContext context) {
+        return context.invalidProfile();
     }
 }
