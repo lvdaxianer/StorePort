@@ -56,7 +56,7 @@ public abstract class StorageProviderContract {
         StorageProviderContractContext checkedContext = context();
         String objectKey = buildObjectKey(checkedContext, "upload-download.txt");
 
-        putTextObject(objectKey, CONTENT_HELLO, Map.of("case", CONTRACT_VALUE), true);
+        putTextObject(checkedContext, objectKey, CONTENT_HELLO, Map.of("case", CONTRACT_VALUE), true);
 
         try (StoredObject object = provider(checkedContext).get(validProfile(checkedContext), new GetObjectRequest(objectKey))) {
             assertEquals(CONTENT_HELLO, new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
@@ -76,7 +76,7 @@ public abstract class StorageProviderContract {
         StorageProviderContractContext checkedContext = context();
         String objectKey = buildObjectKey(checkedContext, "stat.txt");
 
-        putTextObject(objectKey, CONTENT_HELLO, Map.of("source", CONTRACT_VALUE), true);
+        putTextObject(checkedContext, objectKey, CONTENT_HELLO, Map.of("source", CONTRACT_VALUE), true);
 
         ObjectMetadata metadata = provider(checkedContext).stat(validProfile(checkedContext), new StatObjectRequest(objectKey));
         assertEquals(contentLength(CONTENT_HELLO), metadata.contentLength());
@@ -138,16 +138,17 @@ public abstract class StorageProviderContract {
         StorageProviderContractContext checkedContext = context();
         String objectKey = buildObjectKey(checkedContext, "overwrite.txt");
 
-        putTextObject(objectKey, CONTENT_FIRST, Map.of(), true);
+        putTextObject(checkedContext, objectKey, CONTENT_FIRST, Map.of(), true);
 
         assertThrows(StorageConflictException.class, () ->
-            putTextObject(objectKey, CONTENT_SECOND, Map.of(), false)
+            putTextObject(checkedContext, objectKey, CONTENT_SECOND, Map.of(), false)
         );
     }
 
     /**
      * 执行文本对象写入。
      *
+     * @param context 契约测试上下文
      * @param objectKey 对象键
      * @param content 文本内容
      * @param metadata 元数据
@@ -155,9 +156,14 @@ public abstract class StorageProviderContract {
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
-    private void putTextObject(String objectKey, String content, Map<String, String> metadata, boolean overwrite) {
-        StorageProviderContractContext checkedContext = context();
-        provider(checkedContext).put(validProfile(checkedContext), createTextRequest(objectKey, content, metadata, overwrite));
+    private void putTextObject(
+        StorageProviderContractContext context,
+        String objectKey,
+        String content,
+        Map<String, String> metadata,
+        boolean overwrite
+    ) {
+        provider(context).put(validProfile(context), createTextRequest(objectKey, content, metadata, overwrite));
     }
 
     /**
