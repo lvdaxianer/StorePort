@@ -28,6 +28,9 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -411,6 +414,64 @@ class LocalFileSystemStorageProviderTest {
     }
 
     /**
+     * 验证同一对象键的并发写入会串行执行。
+     *
+     * @throws Exception 并发执行失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldSerializeConcurrentWritesForSameObjectKey() throws Exception {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        String objectKey = "images/concurrent-write.txt";
+        CountDownLatch firstWriteStarted = new CountDownLatch(1);
+        CountDownLatch allowFirstWriteToContinue = new CountDownLatch(1);
+        CountDownLatch secondWriteFinished = new CountDownLatch(1);
+        AtomicReference<Throwable> firstWriteError = new AtomicReference<>();
+        AtomicReference<Throwable> secondWriteError = new AtomicReference<>();
+
+        Thread firstWriter = new Thread(() -> runPut(
+            provider,
+            profile,
+            new PutObjectRequest(
+                objectKey,
+                new BlockingInputStream("first".getBytes(StandardCharsets.UTF_8), firstWriteStarted, allowFirstWriteToContinue),
+                5L,
+                CONTENT_TYPE_TEXT,
+                Map.of("author", "first"),
+                true
+            ),
+            firstWriteError
+        ), "localfs-first-writer");
+        Thread secondWriter = new Thread(() -> {
+            runPut(provider, profile, createTextRequest(objectKey, "second", Map.of("author", "second"), true), secondWriteError);
+            secondWriteFinished.countDown();
+        }, "localfs-second-writer");
+
+        firstWriter.start();
+        assertTrue(firstWriteStarted.await(2, TimeUnit.SECONDS));
+        secondWriter.start();
+        assertFalse(secondWriteFinished.await(200, TimeUnit.MILLISECONDS));
+
+        allowFirstWriteToContinue.countDown();
+        firstWriter.join();
+        secondWriter.join();
+
+        assertNoThreadFailure(firstWriteError);
+        assertNoThreadFailure(secondWriteError);
+
+        try (StoredObject object = provider.get(profile, new GetObjectRequest(objectKey))) {
+            assertEquals("second", new String(object.content().readAllBytes(), StandardCharsets.UTF_8));
+            assertEquals("second", object.metadata().get("author"));
+        }
+
+        ObjectMetadata metadata = provider.stat(profile, new StatObjectRequest(objectKey));
+        assertEquals("second", metadata.metadata().get("author"));
+        assertEquals(sha256Hex("second"), metadata.etag());
+    }
+
+    /**
      * 构建测试 profile。
      *
      * @return 测试 profile
@@ -507,6 +568,46 @@ class LocalFileSystemStorageProviderTest {
     }
 
     /**
+     * 在线程中执行写入并记录异常。
+     *
+     * @param provider 被测 provider
+     * @param profile 存储 profile
+     * @param request 写入请求
+     * @param errorRef 异常记录
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void runPut(
+        LocalFileSystemStorageProvider provider,
+        StorageProfile profile,
+        PutObjectRequest request,
+        AtomicReference<Throwable> errorRef
+    ) {
+        try {
+            provider.put(profile, request);
+        } catch (Throwable error) {
+            errorRef.set(error);
+        }
+    }
+
+    /**
+     * 断言线程执行期间没有异常。
+     *
+     * @param errorRef 异常记录
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void assertNoThreadFailure(AtomicReference<Throwable> errorRef) {
+        Throwable error = errorRef.get();
+
+        if (error == null) {
+            assertTrue(true);
+        } else {
+            throw new AssertionError(error);
+        }
+    }
+
+    /**
      * 计算文本内容的 SHA-256 etag。
      *
      * @param content 文本内容
@@ -572,6 +673,79 @@ class LocalFileSystemStorageProviderTest {
                 } else {
                     return -1;
                 }
+            }
+        }
+    }
+
+    /**
+     * 在首字节后阻塞的输入流，用于并发写测试。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private static final class BlockingInputStream extends InputStream {
+
+        private final byte[] data;
+        private final CountDownLatch startedLatch;
+        private final CountDownLatch resumeLatch;
+        private int index;
+        private boolean blocked;
+
+        /**
+         * 创建阻塞输入流。
+         *
+         * @param data 预置字节数组
+         * @param startedLatch 已开始读取信号
+         * @param resumeLatch 继续读取信号
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        private BlockingInputStream(byte[] data, CountDownLatch startedLatch, CountDownLatch resumeLatch) {
+            this.data = data;
+            this.startedLatch = startedLatch;
+            this.resumeLatch = resumeLatch;
+        }
+
+        /**
+         * 读取单个字节，并在首字节后挂起。
+         *
+         * @return 读取到的字节；结束时返回 -1
+         * @throws IOException 阻塞等待被中断时抛出
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        @Override
+        public int read() throws IOException {
+            if (index >= data.length) {
+                return -1;
+            } else {
+                int value = data[index++] & 0xFF;
+
+                if (!blocked) {
+                    blocked = true;
+                    startedLatch.countDown();
+                    awaitResume();
+                } else {
+                    // 首字节之后继续正常读取剩余内容。
+                }
+
+                return value;
+            }
+        }
+
+        /**
+         * 等待外部释放阻塞。
+         *
+         * @throws IOException 线程中断时抛出
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        private void awaitResume() throws IOException {
+            try {
+                resumeLatch.await();
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IOException("blocking input stream interrupted", error);
             }
         }
     }

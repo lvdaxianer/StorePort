@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 本地文件系统 provider，将对象存储语义映射到本地目录和文件。
@@ -54,6 +55,8 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     private static final String METADATA_PREFIX = "metadata.";
     private static final String TEMP_FILE_SUFFIX = ".storeport.tmp";
     private static final String ETAG_ALGORITHM = "SHA-256";
+    private static final int OBJECT_LOCK_STRIPE_COUNT = 64;
+    private static final ReentrantLock[] OBJECT_LOCKS = createObjectLocks();
 
     private final LocalFsPaths paths = new LocalFsPaths();
 
@@ -83,26 +86,48 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         PutObjectRequest checkedRequest = requirePutRequest(request);
         Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
         Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
-        ExistingObjectBackup backup = prepareBackupForWrite(targetPath, metadataPath, checkedRequest);
 
         try {
-            StoredContent storedContent = storeContent(checkedRequest, targetPath, metadataPath);
-            writeMetadata(checkedRequest, metadataPath, storedContent.etag());
-            cleanupBackup(backup);
-            return new PutObjectResult(
-                checkedRequest.objectKey(),
-                storedContent.etag(),
-                storedContent.contentLength(),
-                checkedRequest.contentType()
-            );
-        } catch (FileAlreadyExistsException error) {
-            throw new StorageConflictException("object already exists: " + checkedRequest.objectKey(), error);
+            return withObjectLock(targetPath, () -> putLocked(checkedRequest, targetPath, metadataPath));
         } catch (AccessDeniedException error) {
-            rollbackFailedWrite(targetPath, metadataPath, backup, error);
             throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (IOException error) {
-            rollbackFailedWrite(targetPath, metadataPath, backup, error);
             throw new StorageOperationException("failed to store object: " + checkedRequest.objectKey(), error);
+        }
+    }
+
+    /**
+     * 在同对象锁保护下执行写入逻辑。
+     *
+     * @param request 已校验写入请求
+     * @param targetPath 对象文件路径
+     * @param metadataPath 元数据文件路径
+     * @return 写入结果
+     * @throws IOException 写入失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private PutObjectResult putLocked(PutObjectRequest request, Path targetPath, Path metadataPath) throws IOException {
+        ExistingObjectBackup backup = prepareBackupForWrite(targetPath, metadataPath, request);
+
+        try {
+            StoredContent storedContent = storeContent(request, targetPath, metadataPath);
+            writeMetadata(request, metadataPath, storedContent.etag());
+            cleanupBackup(backup);
+            return new PutObjectResult(
+                request.objectKey(),
+                storedContent.etag(),
+                storedContent.contentLength(),
+                request.contentType()
+            );
+        } catch (FileAlreadyExistsException error) {
+            throw new StorageConflictException("object already exists: " + request.objectKey(), error);
+        } catch (AccessDeniedException error) {
+            rollbackFailedWrite(targetPath, metadataPath, backup, error);
+            throw error;
+        } catch (IOException error) {
+            rollbackFailedWrite(targetPath, metadataPath, backup, error);
+            throw error;
         }
     }
 
@@ -144,7 +169,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
 
         try {
-            return readStoredObject(targetPath, metadataPath, checkedRequest.objectKey());
+            return withObjectLock(targetPath, () -> readStoredObject(targetPath, metadataPath, checkedRequest.objectKey()));
         } catch (NoSuchFileException error) {
             throw new StorageNotFoundException("object not found: " + checkedRequest.objectKey(), error);
         } catch (AccessDeniedException error) {
@@ -169,8 +194,10 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
 
         try {
-            deleteRegularFileIfExists(targetPath);
-            deleteRegularFileIfExists(metadataPath);
+            withObjectLock(targetPath, () -> {
+                deleteRegularFileIfExists(targetPath);
+                deleteRegularFileIfExists(metadataPath);
+            });
         } catch (AccessDeniedException error) {
             throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (IOException error) {
@@ -193,7 +220,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path targetPath = paths.objectPath(profile, checkedRequest.objectKey());
 
         try {
-            return findRegularFileAttributes(targetPath).isPresent();
+            return withObjectLock(targetPath, () -> findRegularFileAttributes(targetPath).isPresent());
         } catch (AccessDeniedException error) {
             throw new StorageAccessDeniedException("access denied for object: " + checkedRequest.objectKey(), error);
         } catch (SecurityException error) {
@@ -219,7 +246,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         Path metadataPath = paths.metadataPath(profile, checkedRequest.objectKey());
 
         try {
-            return readObjectMetadata(targetPath, metadataPath, checkedRequest.objectKey());
+            return withObjectLock(targetPath, () -> readObjectMetadata(targetPath, metadataPath, checkedRequest.objectKey()));
         } catch (NoSuchFileException error) {
             throw new StorageNotFoundException("object not found: " + checkedRequest.objectKey(), error);
         } catch (AccessDeniedException error) {
@@ -734,6 +761,74 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     }
 
     /**
+     * 在对象键对应的条带锁下执行带返回值操作。
+     *
+     * @param objectPath 对象路径
+     * @param supplier 受保护操作
+     * @param <T> 返回值类型
+     * @return 操作返回值
+     * @throws IOException 操作失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private <T> T withObjectLock(Path objectPath, StorageIoSupplier<T> supplier) throws IOException {
+        ReentrantLock objectLock = objectLockFor(objectPath);
+        objectLock.lock();
+
+        try {
+            return supplier.get();
+        } finally {
+            objectLock.unlock();
+        }
+    }
+
+    /**
+     * 在对象键对应的条带锁下执行无返回值操作。
+     *
+     * @param objectPath 对象路径
+     * @param runnable 受保护操作
+     * @throws IOException 操作失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private void withObjectLock(Path objectPath, StorageIoRunnable runnable) throws IOException {
+        withObjectLock(objectPath, () -> {
+            runnable.run();
+            return null;
+        });
+    }
+
+    /**
+     * 根据对象路径选择条带锁。
+     *
+     * @param objectPath 对象路径
+     * @return 对应条带锁
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private ReentrantLock objectLockFor(Path objectPath) {
+        int lockIndex = Math.floorMod(objectPath.normalize().toString().hashCode(), OBJECT_LOCK_STRIPE_COUNT);
+        return OBJECT_LOCKS[lockIndex];
+    }
+
+    /**
+     * 创建固定数量的对象条带锁。
+     *
+     * @return 条带锁数组
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    private static ReentrantLock[] createObjectLocks() {
+        ReentrantLock[] objectLocks = new ReentrantLock[OBJECT_LOCK_STRIPE_COUNT];
+
+        for (int index = 0; index < OBJECT_LOCK_STRIPE_COUNT; index++) {
+            objectLocks[index] = new ReentrantLock();
+        }
+
+        return objectLocks;
+    }
+
+    /**
      * 在覆盖写入前准备旧对象备份。
      *
      * @param targetPath 内容文件路径
@@ -939,6 +1034,46 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @date 2026-05-17
      */
     private record StoredContent(long contentLength, String etag) {
+    }
+
+    /**
+     * 允许抛出 IOException 的返回值操作。
+     *
+     * @param <T> 返回值类型
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @FunctionalInterface
+    private interface StorageIoSupplier<T> {
+
+        /**
+         * 执行受保护操作。
+         *
+         * @return 操作结果
+         * @throws IOException 操作失败时抛出
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        T get() throws IOException;
+    }
+
+    /**
+     * 允许抛出 IOException 的无返回值操作。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @FunctionalInterface
+    private interface StorageIoRunnable {
+
+        /**
+         * 执行受保护操作。
+         *
+         * @throws IOException 操作失败时抛出
+         * @author lvdaxianerplus
+         * @date 2026-05-17
+         */
+        void run() throws IOException;
     }
 
     /**
