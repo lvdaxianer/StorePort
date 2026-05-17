@@ -108,6 +108,22 @@ class LocalFileSystemStorageProviderTest {
     }
 
     /**
+     * 验证归一化后落到 bucket 根目录的对象键会被拒绝。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectObjectKeyResolvingToBucketRoot() {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+
+        assertThrows(StorageInvalidRequestException.class, () ->
+            provider.get(profile, new GetObjectRequest("images/.."))
+        );
+    }
+
+    /**
      * 验证非法根目录配置会被转换为配置异常。
      *
      * @author lvdaxianerplus

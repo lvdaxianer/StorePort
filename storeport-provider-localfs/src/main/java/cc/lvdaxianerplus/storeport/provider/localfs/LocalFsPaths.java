@@ -81,6 +81,8 @@ final class LocalFsPaths {
             // 规范化后再次校验边界，防止通过 .. 穿越 bucket 目录
             if (!objectPath.startsWith(bucketDirectory)) {
                 throw new StorageInvalidRequestException("objectKey must stay within bucket root");
+            } else if (objectPath.equals(bucketDirectory)) {
+                throw new StorageInvalidRequestException("objectKey must resolve to a file within bucket root");
             } else {
                 return objectPath;
             }
