@@ -100,6 +100,23 @@ public abstract class StorageProviderContract {
     }
 
     /**
+     * 验证空请求会优先触发参数校验。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-17
+     */
+    @Test
+    void shouldRejectNullRequest() {
+        StorageProviderContractContext checkedContext = context();
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            provider(checkedContext).exists(validProfile(checkedContext), null)
+        );
+
+        assertEquals("request must not be null", error.getMessage());
+    }
+
+    /**
      * 验证路径穿越会被拒绝。
      *
      * @author lvdaxianerplus
