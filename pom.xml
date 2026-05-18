@@ -10,6 +10,7 @@
 
     <modules>
         <module>storeport-core</module>
+        <module>storeport-http-spring-boot-demo</module>
         <module>storeport-http-spring</module>
         <module>storeport-provider-localfs</module>
         <module>storeport-provider-memory</module>
@@ -23,6 +24,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <junit.version>5.10.2</junit.version>
         <spring.version>6.1.13</spring.version>
+        <spring.boot.version>3.3.5</spring.boot.version>
     </properties>
 
     <dependencyManagement>

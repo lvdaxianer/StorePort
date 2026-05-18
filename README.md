@@ -4,6 +4,7 @@ A vendor-neutral object storage abstraction and routing library for Java.
 ## Modules
 
 - `storeport-core`: 公共 API、请求模型、异常体系
+- `storeport-http-spring-boot-demo`: 最小可运行的 Spring Boot 只读示例应用
 - `storeport-http-spring`: 基于 Spring Web 的资源只读 HTTP 适配层
 - `storeport-provider-localfs`: 本地文件系统 provider
 - `storeport-provider-memory`: 进程内内存 provider
@@ -100,6 +101,20 @@ if (report.hasFailures()) {
 - `HEAD /objects/{profileId}?objectKey=...`：只返回状态码和资源响应头
 
 响应头会尽量映射对象元数据，包括 `Content-Type`、`Content-Length`、`ETag` 以及以 `X-StorePort-Meta-*` 暴露的自定义 metadata。
+
+如果你想直接启动后用 `curl` 验证，可以使用 `storeport-http-spring-boot-demo`：
+
+```bash
+mvn -q -pl storeport-http-spring-boot-demo -am spring-boot:run \
+  -Dspring-boot.run.arguments="--storeport.demo.profile-id=local-demo --storeport.demo.root-dir=/tmp/storeport-demo --storeport.demo.bucket=assets"
+```
+
+启动后可直接读取资源：
+
+```bash
+curl "http://localhost:8080/objects/local-demo?objectKey=images/logo.txt"
+curl -I "http://localhost:8080/objects/local-demo?objectKey=images/logo.txt"
+```
 
 ## Build
 
