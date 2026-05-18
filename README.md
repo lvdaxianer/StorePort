@@ -109,7 +109,7 @@ mvn -q -pl storeport-http-spring-boot-demo -am spring-boot:run \
   -Dspring-boot.run.arguments="--storeport.demo.profile-id=local-demo --storeport.demo.root-dir=/tmp/storeport-demo --storeport.demo.bucket=assets"
 ```
 
-启动后可直接读取资源：
+启动后会默认预置 `images/logo.txt`，因此可直接读取资源：
 
 ```bash
 curl "http://localhost:8080/objects/local-demo?objectKey=images/logo.txt"

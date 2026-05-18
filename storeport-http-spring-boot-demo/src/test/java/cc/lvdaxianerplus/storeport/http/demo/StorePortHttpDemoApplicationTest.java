@@ -1,8 +1,10 @@
 package cc.lvdaxianerplus.storeport.http.demo;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cc.lvdaxianerplus.storeport.core.StorageClient;
+import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,5 +37,6 @@ class StorePortHttpDemoApplicationTest {
     @Test
     void shouldLoadDemoApplicationContext() {
         assertNotNull(storageClient);
+        assertTrue(storageClient.exists("local-demo", new ExistsObjectRequest("images/logo.txt")));
     }
 }

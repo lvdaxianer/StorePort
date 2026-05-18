@@ -11,6 +11,7 @@ import cc.lvdaxianerplus.storeport.router.RoutingStorageClient;
 import cc.lvdaxianerplus.storeport.router.StorageRouter;
 import cc.lvdaxianerplus.storeport.support.basic.MapBackedStorageProfileResolver;
 import java.util.Map;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -84,5 +85,22 @@ public class StorePortDemoConfiguration {
     @Bean
     public StorageClient storageClient(StorageRouter storageRouter, StorageProfileResolver storageProfileResolver) {
         return new RoutingStorageClient(storageRouter, storageProfileResolver);
+    }
+
+    /**
+     * 注册 demo 默认资源预置器。
+     *
+     * @param storageClient 存储客户端
+     * @param properties demo 配置属性
+     * @return 启动期资源预置器
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Bean
+    public ApplicationRunner storePortDemoBootstrapRunner(
+        StorageClient storageClient,
+        StorePortDemoProperties properties
+    ) {
+        return new StorePortDemoObjectBootstrapRunner(storageClient, properties);
     }
 }
