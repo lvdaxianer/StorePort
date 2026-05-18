@@ -5,6 +5,7 @@ A vendor-neutral object storage abstraction and routing library for Java.
 
 - `storeport-core`: 公共 API、请求模型、异常体系
 - `storeport-provider-localfs`: 本地文件系统 provider
+- `storeport-provider-memory`: 进程内内存 provider
 - `storeport-testing-kit`: provider 契约测试支持
 - `storeport-router`: 默认路由与客户端实现
 - `storeport-support-basic`: 基于内存映射的 profile/credential 默认实现
@@ -42,6 +43,19 @@ PutObjectRequest request = new PutObjectRequest(
 );
 
 client.put("local-dev", request);
+```
+
+### In-Memory Provider
+
+`storeport-provider-memory` 通过 `properties.namespace` 提供进程内隔离命名空间，适合测试、演示和轻量场景。
+
+```java
+StorageProfile memoryProfile = StorageProfile.builder()
+    .profileId("memory-dev")
+    .providerType("memory")
+    .bucket("assets")
+    .properties(Map.of("namespace", "demo-space"))
+    .build();
 ```
 
 ### Profile Validation

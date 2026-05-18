@@ -11,6 +11,7 @@
     <modules>
         <module>storeport-core</module>
         <module>storeport-provider-localfs</module>
+        <module>storeport-provider-memory</module>
         <module>storeport-testing-kit</module>
         <module>storeport-router</module>
         <module>storeport-support-basic</module>
