@@ -124,6 +124,12 @@ curl -H 'If-None-Match: "<etag-from-head>"' \
   "http://localhost:8080/objects/local-demo?objectKey=images/logo.txt"
 ```
 
+如果你希望直接以结构化 JSON 方式读取资源元信息，可以访问：
+
+```bash
+curl "http://localhost:8080/objects/local-demo/metadata?objectKey=images/logo.txt"
+```
+
 ## Build
 
 ```bash

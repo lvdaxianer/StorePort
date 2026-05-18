@@ -1,5 +1,6 @@
 package cc.lvdaxianerplus.storeport.http.spring;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -86,6 +87,25 @@ class StoreObjectControllerMvcTest {
         mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY).header("If-None-Match", ETAG))
             .andExpect(status().isNotModified())
             .andExpect(header().string("ETag", ETAG));
+    }
+
+    /**
+     * 验证 metadata 路由可返回 JSON 元信息。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldServeMetadataRouteThroughMvc() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+
+        mockMvc.perform(get("/objects/{profileId}/metadata", PROFILE_ID).param("objectKey", OBJECT_KEY))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("\"objectKey\":\"" + OBJECT_KEY + "\"")))
+            .andExpect(content().string(containsString("\"contentType\":\"text/plain\"")))
+            .andExpect(content().string(containsString("\"etag\":\"demo-etag\"")))
+            .andExpect(content().string(containsString("\"source\":\"demo\"")));
     }
 
     /**

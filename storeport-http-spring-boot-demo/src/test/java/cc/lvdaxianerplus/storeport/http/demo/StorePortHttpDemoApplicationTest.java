@@ -2,6 +2,7 @@ package cc.lvdaxianerplus.storeport.http.demo;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.http.HttpHeaders.IF_NONE_MATCH;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
@@ -107,5 +108,21 @@ class StorePortHttpDemoApplicationTest {
         mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY).header(IF_NONE_MATCH, "\"" + etag + "\""))
             .andExpect(status().isNotModified())
             .andExpect(header().string("ETag", "\"" + etag + "\""));
+    }
+
+    /**
+     * 验证 demo metadata 接口可直接返回结构化元信息。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReadBootstrapMetadataThroughHttp() throws Exception {
+        mockMvc.perform(get("/objects/{profileId}/metadata", PROFILE_ID).param("objectKey", OBJECT_KEY))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("\"objectKey\":\"" + OBJECT_KEY + "\"")))
+            .andExpect(content().string(containsString("\"contentType\":\"" + CONTENT_TYPE + "\"")))
+            .andExpect(content().string(containsString("\"source\":\"" + BOOTSTRAP_SOURCE + "\"")));
     }
 }

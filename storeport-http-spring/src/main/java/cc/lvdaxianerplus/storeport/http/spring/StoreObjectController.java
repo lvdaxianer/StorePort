@@ -114,6 +114,30 @@ public final class StoreObjectController {
     }
 
     /**
+     * 读取对象元信息。
+     *
+     * @param profileId profile 标识
+     * @param objectKey 对象键
+     * @return 元信息响应
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @GetMapping("/{profileId}/metadata")
+    public ResponseEntity<StoreObjectMetadataResponse> getObjectMetadata(
+        @PathVariable("profileId") String profileId,
+        @RequestParam("objectKey") String objectKey
+    ) {
+        String checkedProfileId = requireProfileId(profileId);
+        String checkedObjectKey = requireObjectKey(objectKey);
+
+        try {
+            return ResponseEntity.ok(toMetadataResponse(loadObjectMetadata(checkedProfileId, checkedObjectKey)));
+        } catch (StorageNotFoundException error) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+    }
+
+    /**
      * 构建对象响应头。
      *
      * @param profileId profile 标识
@@ -158,6 +182,25 @@ public final class StoreObjectController {
         } catch (IOException error) {
             throw new IllegalStateException("failed to stream object content", error);
         }
+    }
+
+    /**
+     * 转换元数据响应模型。
+     *
+     * @param metadata 对象元数据
+     * @return HTTP 元信息响应
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private StoreObjectMetadataResponse toMetadataResponse(ObjectMetadata metadata) {
+        return new StoreObjectMetadataResponse(
+            metadata.objectKey(),
+            metadata.contentLength(),
+            metadata.contentType(),
+            metadata.etag(),
+            metadata.lastModified(),
+            metadata.metadata()
+        );
     }
 
     /**

@@ -1,6 +1,7 @@
 package cc.lvdaxianerplus.storeport.http.spring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import cc.lvdaxianerplus.storeport.core.StorageClient;
@@ -122,6 +123,27 @@ class StoreObjectControllerTest {
         assertEquals(HttpStatus.NOT_MODIFIED, response.getStatusCode());
         assertEquals(ETAG, response.getHeaders().getETag());
         assertNull(response.getBody());
+    }
+
+    /**
+     * 验证 metadata 接口可返回结构化元信息。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnStructuredMetadataResponse() {
+        StoreObjectController controller = new StoreObjectController(new StubStorageClient());
+
+        ResponseEntity<StoreObjectMetadataResponse> response = controller.getObjectMetadata(PROFILE_ID, OBJECT_KEY);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(OBJECT_KEY, response.getBody().objectKey());
+        assertEquals("text/plain", response.getBody().contentType());
+        assertEquals("demo-etag", response.getBody().etag());
+        assertEquals(LAST_MODIFIED, response.getBody().lastModified().toEpochMilli());
+        assertEquals("demo", response.getBody().metadata().get("source"));
     }
 
     /**
