@@ -13,6 +13,8 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -109,6 +111,23 @@ class StoreObjectControllerMvcTest {
     }
 
     /**
+     * 验证列表路由可返回 JSON 列表。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldServeListRouteThroughMvc() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("prefix", "images/").param("limit", "1"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("\"objects\"")))
+            .andExpect(content().string(containsString("\"objectKey\":\"images/demo.txt\"")));
+    }
+
+    /**
      * 固定返回对象内容的测试客户端。
      *
      * @author lvdaxianerplus
@@ -150,6 +169,18 @@ class StoreObjectControllerMvcTest {
                 "text/plain",
                 Map.of("source", "demo")
             );
+        }
+
+        @Override
+        public ListObjectsResult list(StorageProfile profile, ListObjectsRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public ListObjectsResult list(String profileId, ListObjectsRequest request) {
+            return new ListObjectsResult(java.util.List.of(
+                new ObjectMetadata("images/demo.txt", 5L, "text/plain", "demo-etag", Instant.parse("2026-05-18T00:00:00Z"), Map.of("source", "demo"))
+            ));
         }
 
         @Override

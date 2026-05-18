@@ -1,5 +1,6 @@
 package cc.lvdaxianerplus.storeport.core.internal;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -76,6 +77,24 @@ public final class ModelValidation {
     }
 
     /**
+     * 校验数值字段必须大于零。
+     *
+     * @param value 数值
+     * @param fieldName 字段名
+     * @return 校验通过后的原始值
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    public static int requirePositive(int value, String fieldName) {
+        // 统一正整数边界语义，避免分页或 limit 参数出现 0/负数。
+        if (value <= 0) {
+            throw new IllegalArgumentException(fieldName + " must be greater than 0");
+        } else {
+            return value;
+        }
+    }
+
+    /**
      * 规范化可选文本字段。
      *
      * @param value 输入值
@@ -121,6 +140,24 @@ public final class ModelValidation {
             return Map.of();
         } else {
             return Map.copyOf(source);
+        }
+    }
+
+    /**
+     * 复制并冻结列表。
+     *
+     * @param source 原始列表
+     * @param <T> 元素类型
+     * @return 不可变列表；当原值为空时返回空列表
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    public static <T> List<T> immutableList(List<T> source) {
+        // 统一复制 List，避免调用方在结果返回后继续篡改集合。
+        if (source == null) {
+            return List.of();
+        } else {
+            return List.copyOf(source);
         }
     }
 

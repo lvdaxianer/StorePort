@@ -14,6 +14,8 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageOperationException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -22,6 +24,8 @@ import cc.lvdaxianerplus.storeport.core.model.StoredObject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -120,6 +124,35 @@ public final class InMemoryStorageProvider implements StorageProvider {
             entry.contentType(),
             entry.metadata()
         );
+    }
+
+    /**
+     * 列出内存对象元信息。
+     *
+     * @param profile 存储 profile，不能为空
+     * @param request 列表请求，不能为空
+     * @return 对象元信息列表
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Override
+    public ListObjectsResult list(StorageProfile profile, ListObjectsRequest request) {
+        StorageProfile checkedProfile = requireProfile(profile);
+        ListObjectsRequest checkedRequest = requireListRequest(request);
+        String namespacePrefix = storageNamespacePrefix(checkedProfile);
+        java.util.List<ObjectMetadata> objects = new ArrayList<>(estimateListCapacity(checkedRequest.limit()));
+
+        // 仅遍历当前 namespace 和 bucket 下对象，再在内存中过滤 prefix 与 limit。
+        for (Map.Entry<String, StoredEntry> entry : entries.entrySet()) {
+            if (entry.getKey().startsWith(namespacePrefix)) {
+                addMatchedObject(objects, entry.getKey(), entry.getValue(), checkedRequest, namespacePrefix.length());
+            } else {
+                // 非当前 namespace 的对象直接跳过。
+            }
+        }
+
+        objects.sort(Comparator.comparing(ObjectMetadata::objectKey));
+        return new ListObjectsResult(applyLimit(objects, checkedRequest.limit()));
     }
 
     /**
@@ -247,6 +280,18 @@ public final class InMemoryStorageProvider implements StorageProvider {
     }
 
     /**
+     * 校验列表请求不能为空。
+     *
+     * @param request 列表请求
+     * @return 原始列表请求
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private ListObjectsRequest requireListRequest(ListObjectsRequest request) {
+        return requireNonNull(request, "request");
+    }
+
+    /**
      * 校验存在性请求不能为空。
      *
      * @param request 存在性请求
@@ -287,6 +332,106 @@ public final class InMemoryStorageProvider implements StorageProvider {
             throw new StorageInvalidRequestException("objectKey must stay within virtual namespace");
         } else {
             return namespace + ":" + profile.bucket() + ":" + checkedObjectKey;
+        }
+    }
+
+    /**
+     * 构建当前 profile 对应的命名空间前缀。
+     *
+     * @param profile 存储 profile
+     * @return 命名空间前缀
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private String storageNamespacePrefix(StorageProfile profile) {
+        return new StringBuilder()
+            .append(requireNamespace(profile))
+            .append(':')
+            .append(profile.bucket())
+            .append(':')
+            .toString();
+    }
+
+    /**
+     * 将命中的对象加入列表结果。
+     *
+     * @param objects 结果列表
+     * @param storageKey 存储键
+     * @param entry 内存条目
+     * @param request 列表请求
+     * @param objectKeyOffset 对象键偏移量
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void addMatchedObject(
+        java.util.List<ObjectMetadata> objects,
+        String storageKey,
+        StoredEntry entry,
+        ListObjectsRequest request,
+        int objectKeyOffset
+    ) {
+        String objectKey = storageKey.substring(objectKeyOffset);
+        String prefix = request.prefix();
+
+        // prefix 命中时加入结果，否则跳过。
+        if (prefix == null || objectKey.startsWith(prefix)) {
+            objects.add(toObjectMetadata(objectKey, entry));
+        } else {
+            // 当前对象不匹配 prefix。
+        }
+    }
+
+    /**
+     * 将内存条目转换为对象元数据。
+     *
+     * @param objectKey 对象键
+     * @param entry 内存条目
+     * @return 对象元数据
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private ObjectMetadata toObjectMetadata(String objectKey, StoredEntry entry) {
+        return new ObjectMetadata(
+            objectKey,
+            entry.contentBytes().length,
+            entry.contentType(),
+            entry.etag(),
+            entry.lastModified(),
+            entry.metadata()
+        );
+    }
+
+    /**
+     * 按 limit 截断结果列表。
+     *
+     * @param objects 原始结果列表
+     * @param limit 返回上限
+     * @return 截断后的结果列表
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private java.util.List<ObjectMetadata> applyLimit(java.util.List<ObjectMetadata> objects, Integer limit) {
+        if (limit != null && objects.size() > limit) {
+            return objects.subList(0, limit);
+        } else {
+            return objects;
+        }
+    }
+
+    /**
+     * 估算列表结果集合初始容量。
+     *
+     * @param limit 请求限制
+     * @return 建议容量
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private int estimateListCapacity(Integer limit) {
+        // limit 存在时按 limit 预估，否则使用保守默认值减少扩容。
+        if (limit != null) {
+            return limit;
+        } else {
+            return Math.max(16, entries.size());
         }
     }
 

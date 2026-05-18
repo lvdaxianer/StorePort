@@ -39,6 +39,7 @@ class StorePortHttpDemoApplicationTest {
 
     private static final String PROFILE_ID = "local-demo";
     private static final String OBJECT_KEY = "images/logo.txt";
+    private static final String SECONDARY_OBJECT_KEY = "docs/readme.txt";
     private static final String CONTENT_TYPE = "text/plain";
     private static final String BOOTSTRAP_SOURCE = "demo-bootstrap";
     private static final String EXPECTED_CONTENT = "hello-storeport-demo";
@@ -60,6 +61,7 @@ class StorePortHttpDemoApplicationTest {
         assertNotNull(storageClient);
         assertNotNull(mockMvc);
         assertTrue(storageClient.exists(PROFILE_ID, new ExistsObjectRequest(OBJECT_KEY)));
+        assertTrue(storageClient.exists(PROFILE_ID, new ExistsObjectRequest(SECONDARY_OBJECT_KEY)));
     }
 
     /**
@@ -124,5 +126,20 @@ class StorePortHttpDemoApplicationTest {
             .andExpect(content().string(containsString("\"objectKey\":\"" + OBJECT_KEY + "\"")))
             .andExpect(content().string(containsString("\"contentType\":\"" + CONTENT_TYPE + "\"")))
             .andExpect(content().string(containsString("\"source\":\"" + BOOTSTRAP_SOURCE + "\"")));
+    }
+
+    /**
+     * 验证 demo 列表接口可返回多个预置对象。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldListBootstrapObjectsThroughHttp() throws Exception {
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("limit", "10"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("\"objectKey\":\"" + OBJECT_KEY + "\"")))
+            .andExpect(content().string(containsString("\"objectKey\":\"" + SECONDARY_OBJECT_KEY + "\"")));
     }
 }

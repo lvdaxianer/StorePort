@@ -10,6 +10,8 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageProfileNotFoundExceptio
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -128,6 +130,38 @@ public final class RoutingStorageClient implements StorageClient {
         String checkedProfileId = requireProfileId(profileId);
         GetObjectRequest checkedRequest = requireGetRequest(request);
         return get(resolveProfileById(checkedProfileId), checkedRequest);
+    }
+
+    /**
+     * 使用显式 profile 列出对象元信息。
+     *
+     * @param profile 存储 profile，不能为空
+     * @param request 列表请求，不能为空
+     * @return 对象元信息列表
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Override
+    public ListObjectsResult list(StorageProfile profile, ListObjectsRequest request) {
+        StorageProfile checkedProfile = requireProfile(profile);
+        ListObjectsRequest checkedRequest = requireListRequest(request);
+        return router.route(checkedProfile).list(checkedProfile, checkedRequest);
+    }
+
+    /**
+     * 使用 profileId 列出对象元信息。
+     *
+     * @param profileId profile 标识，不能为空白
+     * @param request 列表请求，不能为空
+     * @return 对象元信息列表
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Override
+    public ListObjectsResult list(String profileId, ListObjectsRequest request) {
+        String checkedProfileId = requireProfileId(profileId);
+        ListObjectsRequest checkedRequest = requireListRequest(request);
+        return list(resolveProfileById(checkedProfileId), checkedRequest);
     }
 
     /**
@@ -336,6 +370,18 @@ public final class RoutingStorageClient implements StorageClient {
      * @date 2026-05-17
      */
     private DeleteObjectRequest requireDeleteRequest(DeleteObjectRequest request) {
+        return requireNonNull(request, "request");
+    }
+
+    /**
+     * 校验列表请求不能为空。
+     *
+     * @param request 列表请求
+     * @return 原始列表请求
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private ListObjectsRequest requireListRequest(ListObjectsRequest request) {
         return requireNonNull(request, "request");
     }
 

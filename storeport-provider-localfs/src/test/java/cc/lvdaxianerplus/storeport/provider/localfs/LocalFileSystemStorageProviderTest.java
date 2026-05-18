@@ -14,6 +14,8 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageOperationException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -34,6 +36,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -259,6 +262,55 @@ class LocalFileSystemStorageProviderTest {
         assertThrows(StorageNotFoundException.class, () ->
             provider.get(profile, new GetObjectRequest(objectKey))
         );
+    }
+
+    /**
+     * 验证可按 prefix 和 limit 列出本地对象。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldListObjectsByPrefixAndLimit() {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+
+        provider.put(profile, createTextRequest("images/a.txt", "A", Map.of(), true));
+        provider.put(profile, createTextRequest("images/b.txt", "B", Map.of(), true));
+        provider.put(profile, createTextRequest("docs/readme.txt", "C", Map.of(), true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 1));
+
+        assertEquals(1, result.objects().size());
+        assertEquals("images/a.txt", result.objects().get(0).objectKey());
+    }
+
+    /**
+     * 验证列表接口会忽略指向外部文件的符号链接。
+     *
+     * @throws IOException 准备测试文件失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldIgnoreSymbolicLinkedFilesWhenListingObjects() throws IOException {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+        Path externalFile = tempDir.resolve("external.txt");
+        Path linkedObject = new LocalFsPaths().objectPath(profile, "images/linked.txt");
+
+        Files.writeString(externalFile, "external");
+        Files.createDirectories(linkedObject.getParent());
+
+        try {
+            Files.createSymbolicLink(linkedObject, externalFile);
+        } catch (UnsupportedOperationException | SecurityException error) {
+            Assumptions.assumeTrue(false, "current environment does not support symbolic links");
+        }
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 10));
+
+        assertTrue(result.objects().isEmpty());
     }
 
     /**

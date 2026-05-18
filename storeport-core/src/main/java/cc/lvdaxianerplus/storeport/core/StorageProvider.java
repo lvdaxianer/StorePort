@@ -3,6 +3,8 @@ package cc.lvdaxianerplus.storeport.core;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -62,6 +64,17 @@ public interface StorageProvider {
      * @date 2026-05-16
      */
     StoredObject get(StorageProfile profile, GetObjectRequest request);
+
+    /**
+     * 列出对象元信息。
+     *
+     * @param profile 存储 profile，不能为空
+     * @param request 列表请求，不能为空
+     * @return 对象元信息列表
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    ListObjectsResult list(StorageProfile profile, ListObjectsRequest request);
 
     /**
      * 删除对象。

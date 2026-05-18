@@ -14,6 +14,8 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageOperationException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -38,10 +40,13 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.stream.Stream;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -57,6 +62,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     private static final String ETAG_PROPERTY = "etag";
     private static final String METADATA_PREFIX = "metadata.";
     private static final String TEMP_FILE_SUFFIX = ".storeport.tmp";
+    private static final String METADATA_FILE_SUFFIX = ".storeport.meta";
     private static final String ETAG_ALGORITHM = "SHA-256";
     private static final String ROOT_DIR_NOT_DIRECTORY_MESSAGE = "localfs rootDir must be a directory";
     private static final String ROOT_DIR_NOT_WRITABLE_MESSAGE = "localfs rootDir is not writable";
@@ -293,6 +299,31 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     }
 
     /**
+     * 列出本地对象元信息。
+     *
+     * @param profile 存储 profile，不能为空
+     * @param request 列表请求，不能为空
+     * @return 对象元信息列表
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Override
+    public ListObjectsResult list(StorageProfile profile, ListObjectsRequest request) {
+        StorageProfile checkedProfile = requireNonNull(profile, "profile");
+        ListObjectsRequest checkedRequest = requireListRequest(request);
+        Path bucketDirectory = paths.bucketDirectory(checkedProfile);
+
+        try {
+            ensureRootDirectoryReady(paths.rootDirectory(checkedProfile));
+            return new ListObjectsResult(readListedObjects(bucketDirectory, checkedRequest));
+        } catch (AccessDeniedException error) {
+            throw new StorageAccessDeniedException("access denied for object listing", error);
+        } catch (IOException error) {
+            throw new StorageOperationException("failed to list objects", error);
+        }
+    }
+
+    /**
      * 校验写入请求不能为空。
      *
      * @param request 写入请求
@@ -341,6 +372,18 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     }
 
     /**
+     * 校验列表请求不能为空。
+     *
+     * @param request 列表请求
+     * @return 原始列表请求
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private ListObjectsRequest requireListRequest(ListObjectsRequest request) {
+        return requireNonNull(request, "request");
+    }
+
+    /**
      * 校验元数据请求不能为空。
      *
      * @param request 元数据请求
@@ -372,6 +415,166 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
             verifyRootDirectoryWritable(rootDirectory);
         } else {
             throw new IOException(ROOT_DIR_NOT_DIRECTORY_MESSAGE);
+        }
+    }
+
+    /**
+     * 读取目录下的对象列表。
+     *
+     * @param bucketDirectory bucket 目录
+     * @param request 列表请求
+     * @return 对象元信息列表
+     * @throws IOException 遍历失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private java.util.List<ObjectMetadata> readListedObjects(Path bucketDirectory, ListObjectsRequest request) throws IOException {
+        java.util.List<ObjectMetadata> objects = new ArrayList<>(estimateListCapacity(request.limit()));
+
+        if (Files.exists(bucketDirectory, LinkOption.NOFOLLOW_LINKS)) {
+            collectListedObjects(objects, bucketDirectory, request);
+        } else {
+            // bucket 目录缺失时直接返回空列表，保持只读列举的无副作用语义。
+        }
+
+        objects.sort(Comparator.comparing(ObjectMetadata::objectKey));
+        return applyLimit(objects, request.limit());
+    }
+
+    /**
+     * 收集 bucket 目录下命中的对象元数据。
+     *
+     * @param objects 结果列表
+     * @param bucketDirectory bucket 目录
+     * @param request 列表请求
+     * @throws IOException 遍历失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void collectListedObjects(
+        java.util.List<ObjectMetadata> objects,
+        Path bucketDirectory,
+        ListObjectsRequest request
+    ) throws IOException {
+        try (Stream<Path> pathsStream = Files.walk(bucketDirectory)) {
+            pathsStream
+                .filter(this::isRegularObjectPath)
+                .filter(path -> !isMetadataPath(path))
+                .forEach(path -> addListedObject(objects, bucketDirectory, path, request));
+        }
+    }
+
+    /**
+     * 将命中的对象加入结果列表。
+     *
+     * @param objects 结果列表
+     * @param bucketDirectory bucket 目录
+     * @param objectPath 对象文件路径
+     * @param request 列表请求
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void addListedObject(
+        java.util.List<ObjectMetadata> objects,
+        Path bucketDirectory,
+        Path objectPath,
+        ListObjectsRequest request
+    ) {
+        String objectKey = toObjectKey(bucketDirectory, objectPath);
+        String prefix = request.prefix();
+
+        // prefix 命中时才读取元数据，避免无效 stat 开销。
+        if (prefix == null || objectKey.startsWith(prefix)) {
+            try {
+                objects.add(readObjectMetadata(objectPath, toMetadataPath(objectPath), objectKey));
+            } catch (IOException error) {
+                throw new StorageOperationException("failed to list objects", error);
+            }
+        } else {
+            // 当前对象不匹配 prefix。
+        }
+    }
+
+    /**
+     * 判断路径是否为 metadata 文件。
+     *
+     * @param path 路径
+     * @return true 表示 metadata 文件，false 表示对象文件
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private boolean isMetadataPath(Path path) {
+        return path.getFileName().toString().endsWith(METADATA_FILE_SUFFIX);
+    }
+
+    /**
+     * 判断路径是否为真实普通对象文件。
+     *
+     * @param path 路径
+     * @return true 表示普通文件，false 表示目录或符号链接
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private boolean isRegularObjectPath(Path path) {
+        return Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
+     * 将对象文件路径转换为对象键。
+     *
+     * @param bucketDirectory bucket 目录
+     * @param objectPath 对象文件路径
+     * @return 对象键
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private String toObjectKey(Path bucketDirectory, Path objectPath) {
+        return bucketDirectory.relativize(objectPath).toString().replace('\\', '/');
+    }
+
+    /**
+     * 由对象文件路径推导 metadata 路径。
+     *
+     * @param objectPath 对象文件路径
+     * @return metadata 路径
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private Path toMetadataPath(Path objectPath) {
+        return objectPath.resolveSibling(objectPath.getFileName().toString() + METADATA_FILE_SUFFIX);
+    }
+
+    /**
+     * 按 limit 截断结果列表。
+     *
+     * @param objects 原始结果列表
+     * @param limit 返回上限
+     * @return 截断后的结果列表
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private java.util.List<ObjectMetadata> applyLimit(java.util.List<ObjectMetadata> objects, Integer limit) {
+        if (limit != null && objects.size() > limit) {
+            return objects.subList(0, limit);
+        } else {
+            return objects;
+        }
+    }
+
+    /**
+     * 估算列表结果集合初始容量。
+     *
+     * @param limit 请求限制
+     * @return 建议容量
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private int estimateListCapacity(Integer limit) {
+        // limit 存在时按 limit 预估，否则使用保守默认值减少扩容。
+        if (limit != null) {
+            return limit;
+        } else {
+            return 16;
         }
     }
 

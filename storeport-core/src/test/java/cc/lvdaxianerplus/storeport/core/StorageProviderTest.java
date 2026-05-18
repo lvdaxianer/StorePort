@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -99,6 +101,20 @@ class StorageProviderTest {
          */
         @Override
         public StoredObject get(StorageProfile profile, GetObjectRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        /**
+         * 当前测试不覆盖列表能力。
+         *
+         * @param profile 存储 profile
+         * @param request 列表请求
+         * @return 不返回
+         * @author lvdaxianerplus
+         * @date 2026-05-18
+         */
+        @Override
+        public ListObjectsResult list(StorageProfile profile, ListObjectsRequest request) {
             throw new UnsupportedOperationException();
         }
 

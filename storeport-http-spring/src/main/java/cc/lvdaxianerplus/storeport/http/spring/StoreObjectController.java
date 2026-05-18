@@ -6,11 +6,15 @@ import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireN
 import cc.lvdaxianerplus.storeport.core.StorageClient;
 import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StoredObject;
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -138,6 +142,27 @@ public final class StoreObjectController {
     }
 
     /**
+     * 列出对象元信息。
+     *
+     * @param profileId profile 标识
+     * @param prefix 对象键前缀，可为空
+     * @param limit 返回上限，可为空
+     * @return 列表响应
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @GetMapping("/{profileId}/list")
+    public ResponseEntity<StoreObjectListResponse> listObjects(
+        @PathVariable("profileId") String profileId,
+        @RequestParam(value = "prefix", required = false) String prefix,
+        @RequestParam(value = "limit", required = false) Integer limit
+    ) {
+        String checkedProfileId = requireProfileId(profileId);
+        ListObjectsResult result = storageClient.list(checkedProfileId, new ListObjectsRequest(prefix, limit));
+        return ResponseEntity.ok(toListResponse(result));
+    }
+
+    /**
      * 构建对象响应头。
      *
      * @param profileId profile 标识
@@ -201,6 +226,24 @@ public final class StoreObjectController {
             metadata.lastModified(),
             metadata.metadata()
         );
+    }
+
+    /**
+     * 转换对象列表响应模型。
+     *
+     * @param result 对象列表结果
+     * @return HTTP 列表响应
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private StoreObjectListResponse toListResponse(ListObjectsResult result) {
+        List<StoreObjectMetadataResponse> objects = new ArrayList<>(result.objects().size());
+
+        for (ObjectMetadata object : result.objects()) {
+            objects.add(toMetadataResponse(object));
+        }
+
+        return new StoreObjectListResponse(objects);
     }
 
     /**

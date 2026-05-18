@@ -11,6 +11,8 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageInvalidConfigException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -214,6 +216,20 @@ class DefaultStorageRouterTest {
          */
         @Override
         public StoredObject get(StorageProfile profile, GetObjectRequest request) {
+            throw new UnsupportedOperationException("not used in router tests");
+        }
+
+        /**
+         * 测试 stub 不支持列表操作。
+         *
+         * @param profile 存储 profile
+         * @param request 列表请求
+         * @return 永不返回
+         * @author lvdaxianerplus
+         * @date 2026-05-18
+         */
+        @Override
+        public ListObjectsResult list(StorageProfile profile, ListObjectsRequest request) {
             throw new UnsupportedOperationException("not used in router tests");
         }
 

@@ -10,6 +10,7 @@ import cc.lvdaxianerplus.storeport.core.StorageCredentials;
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -138,6 +139,44 @@ class RequestModelTest {
         assertNull(metadata.etag());
         assertEquals("v", metadata.metadata().get("k"));
         assertThrows(UnsupportedOperationException.class, () -> metadata.metadata().put("x", "y"));
+    }
+
+    /**
+     * 验证列表请求会规范化 prefix 并拒绝非法 limit。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldNormalizeListRequestAndRejectIllegalLimit() {
+        ListObjectsRequest request = new ListObjectsRequest(" ", null);
+
+        assertNull(request.prefix());
+        assertNull(request.limit());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            new ListObjectsRequest("images/", 0)
+        );
+
+        assertEquals("limit must be greater than 0", error.getMessage());
+    }
+
+    /**
+     * 验证列表结果会复制为不可变列表。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldFreezeListObjectsResult() {
+        ListObjectsResult result = new ListObjectsResult(List.of(
+            new ObjectMetadata(OBJECT_KEY, 1L, CONTENT_TYPE_PNG, "etag", Instant.now(), Map.of())
+        ));
+
+        assertEquals(1, result.objects().size());
+        assertThrows(UnsupportedOperationException.class, () -> result.objects().add(
+            new ObjectMetadata("other.txt", 1L, CONTENT_TYPE_PNG, "etag", Instant.now(), Map.of())
+        ));
     }
 
     /**

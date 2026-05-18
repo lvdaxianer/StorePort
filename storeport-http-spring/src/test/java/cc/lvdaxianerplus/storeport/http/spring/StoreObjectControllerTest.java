@@ -10,6 +10,8 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -147,6 +149,24 @@ class StoreObjectControllerTest {
     }
 
     /**
+     * 验证列表接口可返回结构化对象集合。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnStructuredListResponse() {
+        StoreObjectController controller = new StoreObjectController(new StubStorageClient());
+
+        ResponseEntity<StoreObjectListResponse> response = controller.listObjects(PROFILE_ID, "images/", 1);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(1, response.getBody().objects().size());
+        assertEquals("images/demo.txt", response.getBody().objects().get(0).objectKey());
+    }
+
+    /**
      * 返回固定对象的测试客户端。
      *
      * @author lvdaxianerplus
@@ -238,6 +258,36 @@ class StoreObjectControllerTest {
                 "text/plain",
                 Map.of("source", "demo")
             );
+        }
+
+        /**
+         * 返回固定对象列表。
+         *
+         * @param profile 显式 profile
+         * @param request 列表请求
+         * @return 固定列表
+         * @author lvdaxianerplus
+         * @date 2026-05-18
+         */
+        @Override
+        public ListObjectsResult list(StorageProfile profile, ListObjectsRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        /**
+         * 返回固定对象列表。
+         *
+         * @param profileId profile 标识
+         * @param request 列表请求
+         * @return 固定列表
+         * @author lvdaxianerplus
+         * @date 2026-05-18
+         */
+        @Override
+        public ListObjectsResult list(String profileId, ListObjectsRequest request) {
+            return new ListObjectsResult(java.util.List.of(
+                new ObjectMetadata("images/demo.txt", 5L, "text/plain", "demo-etag", Instant.ofEpochMilli(LAST_MODIFIED), Map.of("source", "demo"))
+            ));
         }
 
         /**

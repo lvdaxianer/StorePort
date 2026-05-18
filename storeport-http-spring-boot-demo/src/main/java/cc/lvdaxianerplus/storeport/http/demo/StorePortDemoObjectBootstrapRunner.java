@@ -22,6 +22,9 @@ public class StorePortDemoObjectBootstrapRunner implements ApplicationRunner {
     private static final Logger LOGGER = LoggerFactory.getLogger(StorePortDemoObjectBootstrapRunner.class);
     private static final String BOOTSTRAP_METADATA_SOURCE = "demo-bootstrap";
     private static final String BOOTSTRAP_METADATA_KEY = "source";
+    private static final String TEXT_PLAIN_CONTENT_TYPE = "text/plain";
+    private static final String SECONDARY_BOOTSTRAP_OBJECT_KEY = "docs/readme.txt";
+    private static final String SECONDARY_BOOTSTRAP_CONTENT = "hello-storeport-doc";
 
     private final StorageClient storageClient;
     private final StorePortDemoProperties properties;
@@ -63,69 +66,93 @@ public class StorePortDemoObjectBootstrapRunner implements ApplicationRunner {
      * @date 2026-05-18
      */
     private void bootstrapWhenMissing() {
-        // 已存在对象直接跳过，避免每次启动重复覆盖用户已写入的 demo 文件。
-        if (isBootstrapObjectPresent()) {
-            logBootstrapSkip();
+        writeObjectWhenMissing(properties.getBootstrapObjectKey(), properties.getBootstrapContent(), properties.getBootstrapContentType());
+        writeObjectWhenMissing(SECONDARY_BOOTSTRAP_OBJECT_KEY, SECONDARY_BOOTSTRAP_CONTENT, TEXT_PLAIN_CONTENT_TYPE);
+    }
+
+    /**
+     * 缺失时写入单个预置对象。
+     *
+     * @param objectKey 对象键
+     * @param content 文本内容
+     * @param contentType 内容类型
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void writeObjectWhenMissing(String objectKey, String content, String contentType) {
+        // 已存在对象直接跳过，避免重复启动时因局部对象已存在而冲突。
+        if (isObjectPresent(objectKey)) {
+            logObjectSkip(objectKey);
         } else {
-            writeBootstrapObject();
+            writeBootstrapObject(objectKey, content, contentType);
+            logObjectWritten(objectKey);
         }
     }
 
     /**
-     * 判断预置对象是否已经存在。
+     * 判断指定对象是否存在。
      *
-     * @return true 表示已存在，false 表示不存在
+     * @param objectKey 对象键
+     * @return true 表示存在，false 表示不存在
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private boolean isBootstrapObjectPresent() {
-        return storageClient.exists(properties.getProfileId(), new ExistsObjectRequest(properties.getBootstrapObjectKey()));
+    private boolean isObjectPresent(String objectKey) {
+        return storageClient.exists(properties.getProfileId(), new ExistsObjectRequest(objectKey));
     }
 
     /**
-     * 记录已跳过预置的启动日志。
+     * 记录单对象跳过日志。
      *
+     * @param objectKey 对象键
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private void logBootstrapSkip() {
-        LOGGER.info(
-            "[Demo资源预置] 默认资源已存在, profileId={}, objectKey={}",
-            properties.getProfileId(),
-            properties.getBootstrapObjectKey()
-        );
+    private void logObjectSkip(String objectKey) {
+        LOGGER.info("[Demo资源预置] 默认资源已存在, profileId={}, objectKey={}", properties.getProfileId(), objectKey);
     }
 
     /**
-     * 写入默认预置对象。
+     * 记录单对象写入日志。
      *
+     * @param objectKey 对象键
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private void writeBootstrapObject() {
-        byte[] contentBytes = toBootstrapContentBytes();
-        storageClient.put(properties.getProfileId(), createBootstrapRequest(contentBytes));
-        LOGGER.info(
-            "[Demo资源预置] 已写入默认资源, profileId={}, objectKey={}",
-            properties.getProfileId(),
-            properties.getBootstrapObjectKey()
-        );
+    private void logObjectWritten(String objectKey) {
+        LOGGER.info("[Demo资源预置] 已写入默认资源, profileId={}, objectKey={}", properties.getProfileId(), objectKey);
+    }
+
+    /**
+     * 写入单个预置对象。
+     *
+     * @param objectKey 对象键
+     * @param content 文本内容
+     * @param contentType 内容类型
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void writeBootstrapObject(String objectKey, String content, String contentType) {
+        byte[] contentBytes = toContentBytes(content);
+        storageClient.put(properties.getProfileId(), createBootstrapRequest(objectKey, contentBytes, contentType));
     }
 
     /**
      * 构建默认对象写入请求。
      *
+     * @param objectKey 对象键
      * @param contentBytes 资源内容字节
+     * @param contentType 内容类型
      * @return 写入请求
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private PutObjectRequest createBootstrapRequest(byte[] contentBytes) {
+    private PutObjectRequest createBootstrapRequest(String objectKey, byte[] contentBytes, String contentType) {
         return new PutObjectRequest(
-            properties.getBootstrapObjectKey(),
+            objectKey,
             new ByteArrayInputStream(contentBytes),
             contentBytes.length,
-            properties.getBootstrapContentType(),
+            contentType,
             Map.of(BOOTSTRAP_METADATA_KEY, BOOTSTRAP_METADATA_SOURCE),
             false
         );
@@ -134,11 +161,12 @@ public class StorePortDemoObjectBootstrapRunner implements ApplicationRunner {
     /**
      * 将预置文本转换为 UTF-8 字节。
      *
+     * @param content 预置文本
      * @return 预置内容字节
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private byte[] toBootstrapContentBytes() {
-        return properties.getBootstrapContent().getBytes(StandardCharsets.UTF_8);
+    private byte[] toContentBytes(String content) {
+        return content.getBytes(StandardCharsets.UTF_8);
     }
 }

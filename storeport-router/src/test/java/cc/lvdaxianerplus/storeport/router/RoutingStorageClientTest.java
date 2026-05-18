@@ -11,6 +11,8 @@ import cc.lvdaxianerplus.storeport.core.exception.StorageProfileNotFoundExceptio
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
+import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
@@ -18,6 +20,7 @@ import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StoredObject;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -55,6 +58,23 @@ class RoutingStorageClientTest {
         PutObjectResult result = client.put(PROFILE_ID, createTextRequest(OBJECT_KEY, "x", true));
 
         assertEquals(OBJECT_KEY, result.objectKey());
+    }
+
+    /**
+     * 验证列表请求可通过 profileId 完成路由。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldListObjectsByProfileId() {
+        StorageProfile profile = createProfile(PROFILE_ID, PROVIDER_TYPE);
+        RoutingStorageClient client = createClient(Map.of(PROVIDER_TYPE, new StubProvider()), profileId -> profile);
+
+        ListObjectsResult result = client.list(PROFILE_ID, new ListObjectsRequest("images/", 1));
+
+        assertEquals(1, result.objects().size());
+        assertEquals("images/demo.txt", result.objects().get(0).objectKey());
     }
 
     /**
@@ -426,6 +446,22 @@ class RoutingStorageClientTest {
         @Override
         public StoredObject get(StorageProfile profile, GetObjectRequest request) {
             throw new UnsupportedOperationException();
+        }
+
+        /**
+         * 返回固定对象列表。
+         *
+         * @param profile 存储 profile
+         * @param request 列表请求
+         * @return 固定列表结果
+         * @author lvdaxianerplus
+         * @date 2026-05-18
+         */
+        @Override
+        public ListObjectsResult list(StorageProfile profile, ListObjectsRequest request) {
+            return new ListObjectsResult(java.util.List.of(
+                new ObjectMetadata("images/demo.txt", 5L, CONTENT_TYPE_TEXT, "etag-1", Instant.parse("2026-05-18T00:00:00Z"), Map.of())
+            ));
         }
 
         /**

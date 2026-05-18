@@ -130,6 +130,13 @@ curl -H 'If-None-Match: "<etag-from-head>"' \
 curl "http://localhost:8080/objects/local-demo/metadata?objectKey=images/logo.txt"
 ```
 
+如果你希望浏览某个 profile 下的已保存对象，可以访问列表接口：
+
+```bash
+curl "http://localhost:8080/objects/local-demo/list?limit=10"
+curl "http://localhost:8080/objects/local-demo/list?prefix=images/&limit=10"
+```
+
 ## Build
 
 ```bash
