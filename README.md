@@ -53,6 +53,15 @@ client.validate(profile);
 client.validate("local-dev");
 ```
 
+如果需要在启动期批量校验多个 profile，可以使用 `BatchStorageProfileValidator`：
+
+```java
+BatchStorageProfileValidator validator = new BatchStorageProfileValidator(router);
+validator.validateAll(Map.of(
+    profile.profileId(), profile
+));
+```
+
 ## Build
 
 ```bash
