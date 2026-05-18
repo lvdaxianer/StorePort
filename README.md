@@ -62,6 +62,18 @@ validator.validateAll(Map.of(
 ));
 ```
 
+如果希望保留全部校验结果而不是遇错即停，可以使用汇总模式：
+
+```java
+BatchValidationReport report = validator.collectAll(Map.of(
+    profile.profileId(), profile
+));
+
+if (report.hasFailures()) {
+    report.invalidProfileIds().forEach(System.out::println);
+}
+```
+
 ## Build
 
 ```bash

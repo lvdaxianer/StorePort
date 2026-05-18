@@ -3,6 +3,9 @@ package cc.lvdaxianerplus.storeport.router;
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNull;
 
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -42,6 +45,26 @@ public final class BatchStorageProfileValidator {
     }
 
     /**
+     * 按注册表顺序汇总全部 profile 校验结果。
+     *
+     * @param profiles profile 注册表，不能为空
+     * @return 校验汇总结果
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    public BatchValidationReport collectAll(Map<String, StorageProfile> profiles) {
+        Map<String, StorageProfile> checkedProfiles = requireProfiles(profiles);
+        List<String> validProfileIds = new ArrayList<>(checkedProfiles.size());
+        Map<String, RuntimeException> failures = new LinkedHashMap<>();
+
+        for (Map.Entry<String, StorageProfile> entry : checkedProfiles.entrySet()) {
+            collectSingleProfile(entry, validProfileIds, failures);
+        }
+
+        return new BatchValidationReport(validProfileIds, failures);
+    }
+
+    /**
      * 校验路由器不能为空。
      *
      * @param router 存储路由器
@@ -74,5 +97,27 @@ public final class BatchStorageProfileValidator {
      */
     private void validateSingleProfile(StorageProfile profile) {
         router.validate(profile);
+    }
+
+    /**
+     * 收集单个 profile 的校验结果。
+     *
+     * @param entry profile 注册表项
+     * @param validProfileIds 已通过 profile 标识列表
+     * @param failures 失败结果映射
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void collectSingleProfile(
+        Map.Entry<String, StorageProfile> entry,
+        List<String> validProfileIds,
+        Map<String, RuntimeException> failures
+    ) {
+        try {
+            validateSingleProfile(entry.getValue());
+            validProfileIds.add(entry.getKey());
+        } catch (RuntimeException error) {
+            failures.put(entry.getKey(), error);
+        }
     }
 }

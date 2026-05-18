@@ -2,6 +2,7 @@ package cc.lvdaxianerplus.storeport.router;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProvider;
@@ -105,6 +106,51 @@ class BatchStorageProfileValidatorTest {
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
             validator.validateAll(null)
+        );
+
+        assertEquals("profiles must not be null", error.getMessage());
+    }
+
+    /**
+     * 验证可汇总批量校验结果而不是立即抛错。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldCollectValidationResultsWithoutThrowing() {
+        RecordingProvider provider = new RecordingProvider("broken");
+        StorageRouter router = new DefaultStorageRouter(Map.of(PROVIDER_TYPE, provider));
+        BatchStorageProfileValidator validator = new BatchStorageProfileValidator(router);
+        Map<String, StorageProfile> profiles = new LinkedHashMap<>();
+
+        profiles.put("first", createProfile("first"));
+        profiles.put("broken", createProfile("broken"));
+        profiles.put("last", createProfile("last"));
+
+        BatchValidationReport report = validator.collectAll(profiles);
+
+        assertTrue(report.hasFailures());
+        assertEquals(List.of("first", "last"), report.validProfileIds());
+        assertEquals(List.of("broken"), report.invalidProfileIds());
+        assertEquals("invalid profile: broken", report.failures().get("broken").getMessage());
+        assertEquals(List.of("first", "broken", "last"), provider.validatedProfileIds());
+    }
+
+    /**
+     * 验证汇总入口会拒绝空注册表。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldRejectNullProfilesWhenCollecting() {
+        BatchStorageProfileValidator validator = new BatchStorageProfileValidator(
+            new DefaultStorageRouter(Map.of(PROVIDER_TYPE, new RecordingProvider()))
+        );
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            validator.collectAll(null)
         );
 
         assertEquals("profiles must not be null", error.getMessage());
