@@ -96,8 +96,8 @@ if (report.hasFailures()) {
 
 `storeport-http-spring` 提供最小只读 HTTP 适配层，当前聚焦资源读取能力：
 
-- `GET /objects/{profileId}/{objectKey}`：返回资源内容
-- `HEAD /objects/{profileId}/{objectKey}`：只返回状态码和资源响应头
+- `GET /objects/{profileId}?objectKey=...`：返回资源内容
+- `HEAD /objects/{profileId}?objectKey=...`：只返回状态码和资源响应头
 
 响应头会尽量映射对象元数据，包括 `Content-Type`、`Content-Length`、`ETag` 以及以 `X-StorePort-Meta-*` 暴露的自定义 metadata。
 

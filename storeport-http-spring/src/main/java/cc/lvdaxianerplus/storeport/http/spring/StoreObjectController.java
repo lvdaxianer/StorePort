@@ -18,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -54,10 +55,10 @@ public final class StoreObjectController {
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    @GetMapping("/{profileId}/**")
+    @GetMapping("/{profileId}")
     public ResponseEntity<byte[]> getObject(
-        @PathVariable String profileId,
-        @PathVariable String objectKey
+        @PathVariable("profileId") String profileId,
+        @RequestParam("objectKey") String objectKey
     ) {
         String checkedProfileId = requireProfileId(profileId);
         String checkedObjectKey = requireObjectKey(objectKey);
@@ -82,10 +83,10 @@ public final class StoreObjectController {
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    @RequestMapping(path = "/{profileId}/**", method = org.springframework.web.bind.annotation.RequestMethod.HEAD)
+    @RequestMapping(path = "/{profileId}", method = org.springframework.web.bind.annotation.RequestMethod.HEAD)
     public ResponseEntity<Void> headObject(
-        @PathVariable String profileId,
-        @PathVariable String objectKey
+        @PathVariable("profileId") String profileId,
+        @RequestParam("objectKey") String objectKey
     ) {
         String checkedProfileId = requireProfileId(profileId);
         String checkedObjectKey = requireObjectKey(objectKey);

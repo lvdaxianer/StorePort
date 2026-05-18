@@ -1,0 +1,155 @@
+package cc.lvdaxianerplus.storeport.http.spring;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import cc.lvdaxianerplus.storeport.core.StorageClient;
+import cc.lvdaxianerplus.storeport.core.StorageProfile;
+import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
+import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
+import cc.lvdaxianerplus.storeport.core.model.PutObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.PutObjectResult;
+import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.StoredObject;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+/**
+ * StoreObjectController 的 Spring MVC 路由测试。
+ *
+ * @author lvdaxianerplus
+ * @date 2026-05-18
+ */
+class StoreObjectControllerMvcTest {
+
+    private static final String PROFILE_ID = "memory-dev";
+    private static final String OBJECT_KEY = "nested/path/logo.txt";
+
+    /**
+     * 验证 GET 路由可匹配多级 objectKey。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldServeNestedObjectKeyThroughMvcRoute() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+
+        mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Type", "text/plain"))
+            .andExpect(header().string("ETag", "\"demo-etag\""))
+            .andExpect(content().bytes("hello-http".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /**
+     * 验证 HEAD 路由可返回头信息。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldServeHeadRequestThroughMvcRoute() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+
+        mockMvc.perform(head("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Type", "text/plain"))
+            .andExpect(header().string("ETag", "\"demo-etag\""));
+    }
+
+    /**
+     * 固定返回对象内容的测试客户端。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private static final class StubStorageClient implements StorageClient {
+
+        @Override
+        public PutObjectResult put(StorageProfile profile, PutObjectRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public PutObjectResult put(String profileId, PutObjectRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void validate(StorageProfile profile) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void validate(String profileId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public StoredObject get(StorageProfile profile, GetObjectRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public StoredObject get(String profileId, GetObjectRequest request) {
+            return new StoredObject(
+                request.objectKey(),
+                new ByteArrayInputStream("hello-http".getBytes(StandardCharsets.UTF_8)),
+                "hello-http".getBytes(StandardCharsets.UTF_8).length,
+                "text/plain",
+                Map.of("source", "demo")
+            );
+        }
+
+        @Override
+        public void delete(StorageProfile profile, DeleteObjectRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void delete(String profileId, DeleteObjectRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean exists(StorageProfile profile, ExistsObjectRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean exists(String profileId, ExistsObjectRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public ObjectMetadata stat(StorageProfile profile, StatObjectRequest request) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public ObjectMetadata stat(String profileId, StatObjectRequest request) {
+            return new ObjectMetadata(
+                request.objectKey(),
+                "hello-http".getBytes(StandardCharsets.UTF_8).length,
+                "text/plain",
+                "demo-etag",
+                Instant.parse("2026-05-18T00:00:00Z"),
+                Map.of("source", "demo")
+            );
+        }
+    }
+}
