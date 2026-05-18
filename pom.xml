@@ -10,6 +10,7 @@
 
     <modules>
         <module>storeport-core</module>
+        <module>storeport-http-spring</module>
         <module>storeport-provider-localfs</module>
         <module>storeport-provider-memory</module>
         <module>storeport-testing-kit</module>
@@ -21,6 +22,7 @@
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <junit.version>5.10.2</junit.version>
+        <spring.version>6.1.13</spring.version>
     </properties>
 
     <dependencyManagement>

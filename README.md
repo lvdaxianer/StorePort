@@ -4,6 +4,7 @@ A vendor-neutral object storage abstraction and routing library for Java.
 ## Modules
 
 - `storeport-core`: 公共 API、请求模型、异常体系
+- `storeport-http-spring`: 基于 Spring Web 的资源只读 HTTP 适配层
 - `storeport-provider-localfs`: 本地文件系统 provider
 - `storeport-provider-memory`: 进程内内存 provider
 - `storeport-testing-kit`: provider 契约测试支持
@@ -90,6 +91,15 @@ if (report.hasFailures()) {
 
 `failures()` 返回的是只读错误视图，包含异常类型名称和错误消息，适合直接用于日志、健康检查输出或运维展示。
 如果需要快速展示整体状态，也可以直接使用 `totalCount()`、`successCount()`、`failureCount()` 和 `isAllValid()`。
+
+### HTTP Read API
+
+`storeport-http-spring` 提供最小只读 HTTP 适配层，当前聚焦资源读取能力：
+
+- `GET /objects/{profileId}/{objectKey}`：返回资源内容
+- `HEAD /objects/{profileId}/{objectKey}`：只返回状态码和资源响应头
+
+响应头会尽量映射对象元数据，包括 `Content-Type`、`Content-Length`、`ETag` 以及以 `X-StorePort-Meta-*` 暴露的自定义 metadata。
 
 ## Build
 
