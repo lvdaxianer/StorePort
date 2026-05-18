@@ -131,6 +131,10 @@ class BatchStorageProfileValidatorTest {
         BatchValidationReport report = validator.collectAll(profiles);
 
         assertTrue(report.hasFailures());
+        assertTrue(!report.isAllValid());
+        assertEquals(3, report.totalCount());
+        assertEquals(2, report.successCount());
+        assertEquals(1, report.failureCount());
         assertEquals(List.of("first", "last"), report.validProfileIds());
         assertEquals(List.of("broken"), report.invalidProfileIds());
         assertEquals("StorageInvalidConfigException", report.failures().get("broken").errorType());

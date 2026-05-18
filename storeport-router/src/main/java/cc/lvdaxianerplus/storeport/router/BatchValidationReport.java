@@ -48,6 +48,54 @@ public record BatchValidationReport(
     }
 
     /**
+     * 判断是否全部校验通过。
+     *
+     * @return true 表示全部通过
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    public boolean isAllValid() {
+        if (hasFailures()) {
+            return false;
+        } else {
+            return true;
+        }
+    }
+
+    /**
+     * 返回总校验数量。
+     *
+     * @return 总校验数量
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    public int totalCount() {
+        return validProfileIds.size() + failures.size();
+    }
+
+    /**
+     * 返回通过数量。
+     *
+     * @return 通过数量
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    public int successCount() {
+        return validProfileIds.size();
+    }
+
+    /**
+     * 返回失败数量。
+     *
+     * @return 失败数量
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    public int failureCount() {
+        return failures.size();
+    }
+
+    /**
      * 返回失败的 profile 标识列表。
      *
      * @return 失败 profile 标识列表
