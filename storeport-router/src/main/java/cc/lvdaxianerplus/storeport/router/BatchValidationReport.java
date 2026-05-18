@@ -16,7 +16,7 @@ import java.util.Map;
  */
 public record BatchValidationReport(
     List<String> validProfileIds,
-    Map<String, RuntimeException> failures
+    Map<String, BatchValidationError> failures
 ) {
 
     /**

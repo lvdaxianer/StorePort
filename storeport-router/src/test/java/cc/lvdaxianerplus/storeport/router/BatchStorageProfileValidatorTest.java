@@ -133,7 +133,8 @@ class BatchStorageProfileValidatorTest {
         assertTrue(report.hasFailures());
         assertEquals(List.of("first", "last"), report.validProfileIds());
         assertEquals(List.of("broken"), report.invalidProfileIds());
-        assertEquals("invalid profile: broken", report.failures().get("broken").getMessage());
+        assertEquals("StorageInvalidConfigException", report.failures().get("broken").errorType());
+        assertEquals("invalid profile: broken", report.failures().get("broken").message());
         assertEquals(List.of("first", "broken", "last"), provider.validatedProfileIds());
     }
 

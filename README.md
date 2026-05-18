@@ -74,6 +74,8 @@ if (report.hasFailures()) {
 }
 ```
 
+`failures()` 返回的是只读错误视图，包含异常类型名称和错误消息，适合直接用于日志、健康检查输出或运维展示。
+
 ## Build
 
 ```bash

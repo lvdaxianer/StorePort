@@ -55,7 +55,7 @@ public final class BatchStorageProfileValidator {
     public BatchValidationReport collectAll(Map<String, StorageProfile> profiles) {
         Map<String, StorageProfile> checkedProfiles = requireProfiles(profiles);
         List<String> validProfileIds = new ArrayList<>(checkedProfiles.size());
-        Map<String, RuntimeException> failures = new LinkedHashMap<>();
+        Map<String, BatchValidationError> failures = new LinkedHashMap<>();
 
         for (Map.Entry<String, StorageProfile> entry : checkedProfiles.entrySet()) {
             collectSingleProfile(entry, validProfileIds, failures);
@@ -111,13 +111,13 @@ public final class BatchStorageProfileValidator {
     private void collectSingleProfile(
         Map.Entry<String, StorageProfile> entry,
         List<String> validProfileIds,
-        Map<String, RuntimeException> failures
+        Map<String, BatchValidationError> failures
     ) {
         try {
             validateSingleProfile(entry.getValue());
             validProfileIds.add(entry.getKey());
         } catch (RuntimeException error) {
-            failures.put(entry.getKey(), error);
+            failures.put(entry.getKey(), BatchValidationError.from(error));
         }
     }
 }
