@@ -32,6 +32,8 @@ class StoreObjectControllerTest {
 
     private static final String PROFILE_ID = "memory-dev";
     private static final String OBJECT_KEY = "images/logo.txt";
+    private static final String ETAG = "\"demo-etag\"";
+    private static final long LAST_MODIFIED = Instant.parse("2026-05-18T00:00:00Z").toEpochMilli();
 
     /**
      * 验证 GET 接口可返回对象内容与关键响应头。
@@ -44,11 +46,12 @@ class StoreObjectControllerTest {
     void shouldReturnObjectContentForGetRequest() throws Exception {
         StoreObjectController controller = new StoreObjectController(new StubStorageClient());
 
-        ResponseEntity<byte[]> response = controller.getObject(PROFILE_ID, OBJECT_KEY);
+        ResponseEntity<byte[]> response = controller.getObject(PROFILE_ID, OBJECT_KEY, null);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("text/plain", response.getHeaders().getContentType().toString());
-        assertEquals("\"demo-etag\"", response.getHeaders().getETag());
+        assertEquals(ETAG, response.getHeaders().getETag());
+        assertEquals(LAST_MODIFIED, response.getHeaders().getLastModified());
         assertEquals("demo", response.getHeaders().getFirst("X-StorePort-Meta-source"));
         assertEquals("hello-http", new String(response.getBody(), StandardCharsets.UTF_8));
     }
@@ -63,11 +66,12 @@ class StoreObjectControllerTest {
     void shouldReturnHeadersOnlyForHeadRequest() {
         StoreObjectController controller = new StoreObjectController(new StubStorageClient());
 
-        ResponseEntity<Void> response = controller.headObject(PROFILE_ID, OBJECT_KEY);
+        ResponseEntity<Void> response = controller.headObject(PROFILE_ID, OBJECT_KEY, null);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("text/plain", response.getHeaders().getContentType().toString());
-        assertEquals("\"demo-etag\"", response.getHeaders().getETag());
+        assertEquals(ETAG, response.getHeaders().getETag());
+        assertEquals(LAST_MODIFIED, response.getHeaders().getLastModified());
         assertNull(response.getBody());
     }
 
@@ -81,9 +85,43 @@ class StoreObjectControllerTest {
     void shouldReturnNotFoundWhenObjectMissing() {
         StoreObjectController controller = new StoreObjectController(new MissingStorageClient());
 
-        ResponseEntity<byte[]> response = controller.getObject(PROFILE_ID, OBJECT_KEY);
+        ResponseEntity<byte[]> response = controller.getObject(PROFILE_ID, OBJECT_KEY, null);
 
         assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+    }
+
+    /**
+     * 验证 GET 条件读取命中后返回 304。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnNotModifiedForConditionalGet() {
+        StoreObjectController controller = new StoreObjectController(new StubStorageClient());
+
+        ResponseEntity<byte[]> response = controller.getObject(PROFILE_ID, OBJECT_KEY, ETAG);
+
+        assertEquals(HttpStatus.NOT_MODIFIED, response.getStatusCode());
+        assertEquals(ETAG, response.getHeaders().getETag());
+        assertNull(response.getBody());
+    }
+
+    /**
+     * 验证 HEAD 条件读取命中后返回 304。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnNotModifiedForConditionalHead() {
+        StoreObjectController controller = new StoreObjectController(new StubStorageClient());
+
+        ResponseEntity<Void> response = controller.headObject(PROFILE_ID, OBJECT_KEY, ETAG);
+
+        assertEquals(HttpStatus.NOT_MODIFIED, response.getStatusCode());
+        assertEquals(ETAG, response.getHeaders().getETag());
+        assertNull(response.getBody());
     }
 
     /**
@@ -264,7 +302,7 @@ class StoreObjectControllerTest {
                 "hello-http".getBytes(StandardCharsets.UTF_8).length,
                 "text/plain",
                 "demo-etag",
-                Instant.parse("2026-05-18T00:00:00Z"),
+                Instant.ofEpochMilli(LAST_MODIFIED),
                 Map.of("source", "demo")
             );
         }

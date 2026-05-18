@@ -2,6 +2,7 @@ package cc.lvdaxianerplus.storeport.http.demo;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.http.HttpHeaders.IF_NONE_MATCH;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -10,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import cc.lvdaxianerplus.storeport.core.StorageClient;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
+import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -89,5 +91,21 @@ class StorePortHttpDemoApplicationTest {
             .andExpect(header().string("Content-Type", CONTENT_TYPE))
             .andExpect(header().string("X-StorePort-Meta-source", BOOTSTRAP_SOURCE))
             .andExpect(header().longValue("Content-Length", EXPECTED_CONTENT.getBytes(StandardCharsets.UTF_8).length));
+    }
+
+    /**
+     * 验证 demo GET 接口支持基于 etag 的条件读取。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnNotModifiedForConditionalDemoGet() throws Exception {
+        String etag = storageClient.stat(PROFILE_ID, new StatObjectRequest(OBJECT_KEY)).etag();
+
+        mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY).header(IF_NONE_MATCH, "\"" + etag + "\""))
+            .andExpect(status().isNotModified())
+            .andExpect(header().string("ETag", "\"" + etag + "\""));
     }
 }

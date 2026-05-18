@@ -116,6 +116,14 @@ curl "http://localhost:8080/objects/local-demo?objectKey=images/logo.txt"
 curl -I "http://localhost:8080/objects/local-demo?objectKey=images/logo.txt"
 ```
 
+如果你希望利用标准 HTTP 条件读取减少重复传输，也可以先读取 `ETag`，再发起条件请求：
+
+```bash
+curl -I "http://localhost:8080/objects/local-demo?objectKey=images/logo.txt"
+curl -H 'If-None-Match: "<etag-from-head>"' \
+  "http://localhost:8080/objects/local-demo?objectKey=images/logo.txt"
+```
+
 ## Build
 
 ```bash

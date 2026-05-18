@@ -10,6 +10,7 @@ import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.StoredObject;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -32,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 public final class StoreObjectController {
 
     private static final String METADATA_HEADER_PREFIX = "X-StorePort-Meta-";
+    private static final String ETAG_WILDCARD = "*";
 
     private final StorageClient storageClient;
 
@@ -58,19 +61,23 @@ public final class StoreObjectController {
     @GetMapping("/{profileId}")
     public ResponseEntity<byte[]> getObject(
         @PathVariable("profileId") String profileId,
-        @RequestParam("objectKey") String objectKey
+        @RequestParam("objectKey") String objectKey,
+        @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch
     ) {
         String checkedProfileId = requireProfileId(profileId);
         String checkedObjectKey = requireObjectKey(objectKey);
 
-        try (StoredObject object = storageClient.get(checkedProfileId, new GetObjectRequest(checkedObjectKey))) {
-            return ResponseEntity.ok()
-                .headers(buildObjectHeaders(checkedProfileId, checkedObjectKey))
-                .body(object.content().readAllBytes());
+        try {
+            ObjectMetadata metadata = loadObjectMetadata(checkedProfileId, checkedObjectKey);
+
+            // 条件命中时直接返回 304，避免重复传输对象内容。
+            if (isNotModified(ifNoneMatch, metadata)) {
+                return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(buildObjectHeaders(metadata)).build();
+            } else {
+                return buildObjectContentResponse(checkedProfileId, checkedObjectKey, metadata);
+            }
         } catch (StorageNotFoundException error) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
-        } catch (IOException error) {
-            throw new IllegalStateException("failed to stream object content", error);
         }
     }
 
@@ -86,15 +93,21 @@ public final class StoreObjectController {
     @RequestMapping(path = "/{profileId}", method = org.springframework.web.bind.annotation.RequestMethod.HEAD)
     public ResponseEntity<Void> headObject(
         @PathVariable("profileId") String profileId,
-        @RequestParam("objectKey") String objectKey
+        @RequestParam("objectKey") String objectKey,
+        @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch
     ) {
         String checkedProfileId = requireProfileId(profileId);
         String checkedObjectKey = requireObjectKey(objectKey);
 
         try {
-            return ResponseEntity.ok()
-                .headers(buildObjectHeaders(checkedProfileId, checkedObjectKey))
-                .build();
+            ObjectMetadata metadata = loadObjectMetadata(checkedProfileId, checkedObjectKey);
+
+            // 条件命中时只返回未修改状态与缓存相关响应头。
+            if (isNotModified(ifNoneMatch, metadata)) {
+                return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(buildObjectHeaders(metadata)).build();
+            } else {
+                return ResponseEntity.ok().headers(buildObjectHeaders(metadata)).build();
+            }
         } catch (StorageNotFoundException error) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
@@ -109,13 +122,42 @@ public final class StoreObjectController {
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private HttpHeaders buildObjectHeaders(String profileId, String objectKey) {
-        ObjectMetadata metadata = storageClient.stat(profileId, new StatObjectRequest(objectKey));
+    private ObjectMetadata loadObjectMetadata(String profileId, String objectKey) {
+        return storageClient.stat(profileId, new StatObjectRequest(objectKey));
+    }
+
+    /**
+     * 构建对象响应头。
+     *
+     * @param metadata 对象元数据
+     * @return 响应头
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private HttpHeaders buildObjectHeaders(ObjectMetadata metadata) {
         HttpHeaders headers = new HttpHeaders();
 
         writeContentHeaders(headers, metadata);
         writeMetadataHeaders(headers, metadata.metadata());
         return headers;
+    }
+
+    /**
+     * 构建对象内容响应。
+     *
+     * @param profileId profile 标识
+     * @param objectKey 对象键
+     * @param metadata 对象元数据
+     * @return 对象内容响应
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private ResponseEntity<byte[]> buildObjectContentResponse(String profileId, String objectKey, ObjectMetadata metadata) {
+        try (StoredObject object = storageClient.get(profileId, new GetObjectRequest(objectKey))) {
+            return ResponseEntity.ok().headers(buildObjectHeaders(metadata)).body(object.content().readAllBytes());
+        } catch (IOException error) {
+            throw new IllegalStateException("failed to stream object content", error);
+        }
     }
 
     /**
@@ -128,7 +170,9 @@ public final class StoreObjectController {
      */
     private void writeContentHeaders(HttpHeaders headers, ObjectMetadata metadata) {
         String contentType = metadata.contentType();
+        Instant lastModified = metadata.lastModified();
 
+        // 内容类型存在时显式透传，缺失时保持框架默认行为。
         if (contentType != null) {
             headers.setContentType(MediaType.parseMediaType(contentType));
         } else {
@@ -137,10 +181,18 @@ public final class StoreObjectController {
 
         headers.setContentLength(metadata.contentLength());
 
+        // etag 存在时写入标准缓存头，缺失时避免输出空值。
         if (metadata.etag() != null) {
-            headers.setETag("\"" + metadata.etag() + "\"");
+            headers.setETag(formatEtag(metadata.etag()));
         } else {
             // 缺失 etag 时不写入该响应头。
+        }
+
+        // 最后修改时间存在时透传，缺失时不输出该响应头。
+        if (lastModified != null) {
+            headers.setLastModified(lastModified.toEpochMilli());
+        } else {
+            // 缺失最后修改时间时不写入该响应头。
         }
     }
 
@@ -156,6 +208,64 @@ public final class StoreObjectController {
         for (Map.Entry<String, String> entry : metadata.entrySet()) {
             headers.set(METADATA_HEADER_PREFIX + entry.getKey(), entry.getValue());
         }
+    }
+
+    /**
+     * 判断当前请求是否命中未修改条件。
+     *
+     * @param ifNoneMatch 请求中的 If-None-Match 头
+     * @param metadata 对象元数据
+     * @return true 表示命中 304 条件，false 表示需要继续返回对象
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private boolean isNotModified(String ifNoneMatch, ObjectMetadata metadata) {
+        String etag = metadata.etag();
+
+        // 仅在请求头与对象 etag 同时存在时才参与条件命中判断。
+        if (ifNoneMatch != null && etag != null) {
+            return isEtagMatched(ifNoneMatch, formatEtag(etag));
+        } else {
+            return false;
+        }
+    }
+
+    /**
+     * 判断请求头中的 etag 是否命中当前对象。
+     *
+     * @param ifNoneMatch 请求头值
+     * @param expectedEtag 当前对象 etag
+     * @return true 表示命中，false 表示未命中
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private boolean isEtagMatched(String ifNoneMatch, String expectedEtag) {
+        String[] candidates = ifNoneMatch.split(",");
+
+        for (String candidate : candidates) {
+            String normalizedCandidate = candidate.trim();
+
+            // 通配符或精确 etag 命中时都视为未修改。
+            if (ETAG_WILDCARD.equals(normalizedCandidate) || expectedEtag.equals(normalizedCandidate)) {
+                return true;
+            } else {
+                // 当前候选未命中时继续检查剩余 etag。
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 格式化标准 HTTP etag。
+     *
+     * @param etag 原始 etag
+     * @return 带双引号的标准 etag
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private String formatEtag(String etag) {
+        return "\"" + etag + "\"";
     }
 
     /**

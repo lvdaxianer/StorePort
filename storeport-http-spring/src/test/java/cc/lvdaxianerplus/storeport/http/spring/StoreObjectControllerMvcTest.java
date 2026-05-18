@@ -35,6 +35,7 @@ class StoreObjectControllerMvcTest {
 
     private static final String PROFILE_ID = "memory-dev";
     private static final String OBJECT_KEY = "nested/path/logo.txt";
+    private static final String ETAG = "\"demo-etag\"";
 
     /**
      * 验证 GET 路由可匹配多级 objectKey。
@@ -50,7 +51,7 @@ class StoreObjectControllerMvcTest {
         mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Type", "text/plain"))
-            .andExpect(header().string("ETag", "\"demo-etag\""))
+            .andExpect(header().string("ETag", ETAG))
             .andExpect(content().bytes("hello-http".getBytes(StandardCharsets.UTF_8)));
     }
 
@@ -68,7 +69,23 @@ class StoreObjectControllerMvcTest {
         mockMvc.perform(head("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Type", "text/plain"))
-            .andExpect(header().string("ETag", "\"demo-etag\""));
+            .andExpect(header().string("ETag", ETAG));
+    }
+
+    /**
+     * 验证条件 GET 命中后返回 304。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnNotModifiedThroughMvcRoute() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+
+        mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY).header("If-None-Match", ETAG))
+            .andExpect(status().isNotModified())
+            .andExpect(header().string("ETag", ETAG));
     }
 
     /**
