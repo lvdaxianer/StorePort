@@ -2,12 +2,20 @@ package cc.lvdaxianerplus.storeport.http.demo;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import cc.lvdaxianerplus.storeport.core.StorageClient;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * StorePort HTTP demo 应用上下文测试。
@@ -15,6 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  * @author lvdaxianerplus
  * @date 2026-05-18
  */
+@AutoConfigureMockMvc
 @SpringBootTest(
     classes = StorePortHttpDemoApplication.class,
     properties = {
@@ -25,8 +34,17 @@ import org.springframework.boot.test.context.SpringBootTest;
 )
 class StorePortHttpDemoApplicationTest {
 
+    private static final String PROFILE_ID = "local-demo";
+    private static final String OBJECT_KEY = "images/logo.txt";
+    private static final String CONTENT_TYPE = "text/plain";
+    private static final String BOOTSTRAP_SOURCE = "demo-bootstrap";
+    private static final String EXPECTED_CONTENT = "hello-storeport-demo";
+
     @Autowired
     private StorageClient storageClient;
+
+    @Autowired
+    private MockMvc mockMvc;
 
     /**
      * 验证 Spring Boot demo 可完成最小上下文装配。
@@ -37,6 +55,39 @@ class StorePortHttpDemoApplicationTest {
     @Test
     void shouldLoadDemoApplicationContext() {
         assertNotNull(storageClient);
-        assertTrue(storageClient.exists("local-demo", new ExistsObjectRequest("images/logo.txt")));
+        assertNotNull(mockMvc);
+        assertTrue(storageClient.exists(PROFILE_ID, new ExistsObjectRequest(OBJECT_KEY)));
+    }
+
+    /**
+     * 验证 demo GET 接口可直接返回预置对象内容。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReadBootstrapObjectThroughHttpGet() throws Exception {
+        mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Type", CONTENT_TYPE))
+            .andExpect(header().string("X-StorePort-Meta-source", BOOTSTRAP_SOURCE))
+            .andExpect(content().bytes(EXPECTED_CONTENT.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /**
+     * 验证 demo HEAD 接口可直接返回预置对象头信息。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReadBootstrapObjectHeadersThroughHttpHead() throws Exception {
+        mockMvc.perform(head("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Type", CONTENT_TYPE))
+            .andExpect(header().string("X-StorePort-Meta-source", BOOTSTRAP_SOURCE))
+            .andExpect(header().longValue("Content-Length", EXPECTED_CONTENT.getBytes(StandardCharsets.UTF_8).length));
     }
 }
