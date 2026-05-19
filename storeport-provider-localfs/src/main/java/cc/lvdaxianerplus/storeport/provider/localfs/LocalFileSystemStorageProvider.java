@@ -1,6 +1,8 @@
 package cc.lvdaxianerplus.storeport.provider.localfs;
 
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.immutableStringMap;
+import static cc.lvdaxianerplus.storeport.core.internal.ListObjectsPagination.estimateListCapacity;
+import static cc.lvdaxianerplus.storeport.core.internal.ListObjectsPagination.paginate;
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.normalizeOptionalText;
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNull;
 
@@ -42,7 +44,9 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -63,6 +67,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     private static final String METADATA_PREFIX = "metadata.";
     private static final String TEMP_FILE_SUFFIX = ".storeport.tmp";
     private static final String METADATA_FILE_SUFFIX = ".storeport.meta";
+    private static final String LOCK_FILE_SUFFIX = ".storeport.lock";
     private static final String ETAG_ALGORITHM = "SHA-256";
     private static final String ROOT_DIR_NOT_DIRECTORY_MESSAGE = "localfs rootDir must be a directory";
     private static final String ROOT_DIR_NOT_WRITABLE_MESSAGE = "localfs rootDir is not writable";
@@ -90,6 +95,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @author lvdaxianerplus
      * @date 2026-05-17
      */
+    @Override
     public void validateProfile(StorageProfile profile) {
         StorageProfile checkedProfile = requireNonNull(profile, "profile");
         Path rootDirectory = paths.rootDirectory(checkedProfile);
@@ -315,7 +321,8 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
 
         try {
             ensureRootDirectoryReady(paths.rootDirectory(checkedProfile));
-            return new ListObjectsResult(readListedObjects(bucketDirectory, checkedRequest));
+            ListedObjects listedObjects = readListedObjects(bucketDirectory, checkedRequest);
+            return paginate(listedObjects.objects(), listedObjects.commonPrefixes(), checkedRequest);
         } catch (AccessDeniedException error) {
             throw new StorageAccessDeniedException("access denied for object listing", error);
         } catch (IOException error) {
@@ -428,17 +435,20 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private java.util.List<ObjectMetadata> readListedObjects(Path bucketDirectory, ListObjectsRequest request) throws IOException {
+    private ListedObjects readListedObjects(Path bucketDirectory, ListObjectsRequest request) throws IOException {
         java.util.List<ObjectMetadata> objects = new ArrayList<>(estimateListCapacity(request.limit()));
+        java.util.Set<String> commonPrefixes = new LinkedHashSet<>(estimateListCapacity(request.limit()));
 
         if (Files.exists(bucketDirectory, LinkOption.NOFOLLOW_LINKS)) {
-            collectListedObjects(objects, bucketDirectory, request);
+            collectListedObjects(objects, commonPrefixes, bucketDirectory, request);
         } else {
             // bucket 目录缺失时直接返回空列表，保持只读列举的无副作用语义。
         }
 
         objects.sort(Comparator.comparing(ObjectMetadata::objectKey));
-        return applyLimit(objects, request.limit());
+        List<String> orderedCommonPrefixes = new ArrayList<>(commonPrefixes);
+        orderedCommonPrefixes.sort(String::compareTo);
+        return new ListedObjects(objects, orderedCommonPrefixes);
     }
 
     /**
@@ -453,14 +463,15 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     private void collectListedObjects(
         java.util.List<ObjectMetadata> objects,
+        java.util.Set<String> commonPrefixes,
         Path bucketDirectory,
         ListObjectsRequest request
     ) throws IOException {
         try (Stream<Path> pathsStream = Files.walk(bucketDirectory)) {
             pathsStream
                 .filter(this::isRegularObjectPath)
-                .filter(path -> !isMetadataPath(path))
-                .forEach(path -> addListedObject(objects, bucketDirectory, path, request));
+                .filter(path -> !isInternalStoragePath(path))
+                .forEach(path -> addListedObject(objects, commonPrefixes, bucketDirectory, path, request));
         }
     }
 
@@ -476,6 +487,7 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      */
     private void addListedObject(
         java.util.List<ObjectMetadata> objects,
+        java.util.Set<String> commonPrefixes,
         Path bucketDirectory,
         Path objectPath,
         ListObjectsRequest request
@@ -483,15 +495,80 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
         String objectKey = toObjectKey(bucketDirectory, objectPath);
         String prefix = request.prefix();
 
-        // prefix 命中时才读取元数据，避免无效 stat 开销。
+        // prefix 命中时才继续处理，避免无效 stat 开销。
         if (prefix == null || objectKey.startsWith(prefix)) {
-            try {
-                objects.add(readObjectMetadata(objectPath, toMetadataPath(objectPath), objectKey));
-            } catch (IOException error) {
-                throw new StorageOperationException("failed to list objects", error);
+            if (shouldAddAsFlatObject(request)) {
+                addFlatListedObject(objects, objectPath, objectKey);
+            } else {
+                addDirectoryViewResult(objects, commonPrefixes, objectPath, objectKey, prefix, request.delimiter());
             }
         } else {
             // 当前对象不匹配 prefix。
+        }
+    }
+
+    /**
+     * 判断当前请求是否应按平铺对象视图返回结果。
+     *
+     * @param request 列表请求
+     * @return true 表示平铺视图，false 表示目录聚合视图
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private boolean shouldAddAsFlatObject(ListObjectsRequest request) {
+        if (request.delimiter() == null) {
+            return true;
+        } else {
+            return request.recursive();
+        }
+    }
+
+    /**
+     * 追加平铺列表结果。
+     *
+     * @param objects 结果列表
+     * @param objectPath 对象路径
+     * @param objectKey 对象键
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void addFlatListedObject(java.util.List<ObjectMetadata> objects, Path objectPath, String objectKey) {
+        try {
+            objects.add(readObjectMetadata(objectPath, toMetadataPath(objectPath), objectKey));
+        } catch (IOException error) {
+            throw new StorageOperationException("failed to list objects", error);
+        }
+    }
+
+    /**
+     * 追加目录视图结果。
+     *
+     * @param objects 当前层对象列表
+     * @param commonPrefixes 当前层目录前缀集合
+     * @param objectPath 对象路径
+     * @param objectKey 对象键
+     * @param prefix 查询前缀
+     * @param delimiter 目录分隔符
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void addDirectoryViewResult(
+        java.util.List<ObjectMetadata> objects,
+        java.util.Set<String> commonPrefixes,
+        Path objectPath,
+        String objectKey,
+        String prefix,
+        String delimiter
+    ) {
+        String normalizedPrefix = prefix == null ? "" : prefix;
+        String remainingPath = objectKey.substring(normalizedPrefix.length());
+        int delimiterIndex = remainingPath.indexOf(delimiter);
+
+        // 当前层直接文件进入 objects，子路径则归并到 commonPrefixes。
+        if (delimiterIndex < 0) {
+            addFlatListedObject(objects, objectPath, objectKey);
+        } else {
+            commonPrefixes.add(normalizedPrefix + remainingPath.substring(0, delimiterIndex + delimiter.length()));
         }
     }
 
@@ -503,8 +580,19 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private boolean isMetadataPath(Path path) {
-        return path.getFileName().toString().endsWith(METADATA_FILE_SUFFIX);
+    private boolean isInternalStoragePath(Path path) {
+        String fileName = path.getFileName().toString();
+
+        // 内部 metadata、lock、临时文件都不应暴露给对象列表。
+        if (fileName.endsWith(METADATA_FILE_SUFFIX)) {
+            return true;
+        } else if (fileName.endsWith(LOCK_FILE_SUFFIX)) {
+            return true;
+        } else if (fileName.endsWith(TEMP_FILE_SUFFIX)) {
+            return true;
+        } else {
+            return fileName.contains(TEMP_FILE_SUFFIX + ".");
+        }
     }
 
     /**
@@ -545,37 +633,17 @@ public final class LocalFileSystemStorageProvider implements StorageProvider {
     }
 
     /**
-     * 按 limit 截断结果列表。
+     * 目录视图读取结果。
      *
-     * @param objects 原始结果列表
-     * @param limit 返回上限
-     * @return 截断后的结果列表
+     * @param objects 当前层对象列表
+     * @param commonPrefixes 当前层目录前缀列表
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private java.util.List<ObjectMetadata> applyLimit(java.util.List<ObjectMetadata> objects, Integer limit) {
-        if (limit != null && objects.size() > limit) {
-            return objects.subList(0, limit);
-        } else {
-            return objects;
-        }
-    }
-
-    /**
-     * 估算列表结果集合初始容量。
-     *
-     * @param limit 请求限制
-     * @return 建议容量
-     * @author lvdaxianerplus
-     * @date 2026-05-18
-     */
-    private int estimateListCapacity(Integer limit) {
-        // limit 存在时按 limit 预估，否则使用保守默认值减少扩容。
-        if (limit != null) {
-            return limit;
-        } else {
-            return 16;
-        }
+    private record ListedObjects(
+        java.util.List<ObjectMetadata> objects,
+        java.util.List<String> commonPrefixes
+    ) {
     }
 
     /**

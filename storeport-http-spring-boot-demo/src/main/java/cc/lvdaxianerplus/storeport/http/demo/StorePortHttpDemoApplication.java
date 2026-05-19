@@ -9,7 +9,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * @author lvdaxianerplus
  * @date 2026-05-18
  */
-@SpringBootApplication(scanBasePackages = "cc.lvdaxianerplus.storeport")
+@SpringBootApplication
 public class StorePortHttpDemoApplication {
 
     /**

@@ -279,10 +279,12 @@ class LocalFileSystemStorageProviderTest {
         provider.put(profile, createTextRequest("images/b.txt", "B", Map.of(), true));
         provider.put(profile, createTextRequest("docs/readme.txt", "C", Map.of(), true));
 
-        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 1));
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 1, null, null, false));
 
         assertEquals(1, result.objects().size());
         assertEquals("images/a.txt", result.objects().get(0).objectKey());
+        assertTrue(result.truncated());
+        assertEquals("images/a.txt", result.nextCursor());
     }
 
     /**
@@ -308,9 +310,105 @@ class LocalFileSystemStorageProviderTest {
             Assumptions.assumeTrue(false, "current environment does not support symbolic links");
         }
 
-        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 10));
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 10, null, null, false));
 
         assertTrue(result.objects().isEmpty());
+    }
+
+    /**
+     * 验证目录视图可返回当前层对象与子目录前缀。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldListCurrentLevelObjectsAndCommonPrefixes() {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+
+        provider.put(profile, createTextRequest("images/a.txt", "A", Map.of(), true));
+        provider.put(profile, createTextRequest("images/2026/b.txt", "B", Map.of(), true));
+        provider.put(profile, createTextRequest("images/2027/c.txt", "C", Map.of(), true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 10, "/", null, false));
+
+        assertEquals(1, result.objects().size());
+        assertEquals("images/a.txt", result.objects().get(0).objectKey());
+        assertEquals(2, result.commonPrefixes().size());
+        assertEquals("images/2026/", result.commonPrefixes().get(0));
+        assertEquals("images/2027/", result.commonPrefixes().get(1));
+        assertFalse(result.truncated());
+    }
+
+    /**
+     * 验证平铺列表支持基于 cursor 的续读。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldContinueFlatListingFromCursor() {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+
+        provider.put(profile, createTextRequest("images/a.txt", "A", Map.of(), true));
+        provider.put(profile, createTextRequest("images/b.txt", "B", Map.of(), true));
+        provider.put(profile, createTextRequest("images/c.txt", "C", Map.of(), true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 1, null, "images/a.txt", false));
+
+        assertEquals(1, result.objects().size());
+        assertEquals("images/b.txt", result.objects().get(0).objectKey());
+        assertTrue(result.truncated());
+        assertEquals("images/b.txt", result.nextCursor());
+    }
+
+    /**
+     * 验证目录视图支持基于 cursor 的续读。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldContinueDirectoryViewFromCursor() {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+
+        provider.put(profile, createTextRequest("images/a.txt", "A", Map.of(), true));
+        provider.put(profile, createTextRequest("images/2026/b.txt", "B", Map.of(), true));
+        provider.put(profile, createTextRequest("images/2027/c.txt", "C", Map.of(), true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 1, "/", "images/2026/", false));
+
+        assertEquals(0, result.objects().size());
+        assertEquals(1, result.commonPrefixes().size());
+        assertEquals("images/2027/", result.commonPrefixes().get(0));
+        assertTrue(result.truncated());
+        assertEquals("images/2027/", result.nextCursor());
+    }
+
+    /**
+     * 验证递归目录视图会展开返回全部对象。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldExpandAllObjectsWhenRecursiveDirectoryViewEnabled() {
+        LocalFileSystemStorageProvider provider = provider();
+        StorageProfile profile = createProfile();
+
+        provider.put(profile, createTextRequest("images/a.txt", "A", Map.of(), true));
+        provider.put(profile, createTextRequest("images/2026/b.txt", "B", Map.of(), true));
+        provider.put(profile, createTextRequest("images/2027/c.txt", "C", Map.of(), true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 10, "/", null, true));
+
+        assertEquals(3, result.objects().size());
+        assertTrue(result.commonPrefixes().isEmpty());
+        assertEquals("images/2026/b.txt", result.objects().get(0).objectKey());
+        assertEquals("images/2027/c.txt", result.objects().get(1).objectKey());
+        assertEquals("images/a.txt", result.objects().get(2).objectKey());
     }
 
     /**

@@ -5,6 +5,7 @@ import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.StorageProfileResolver;
 import cc.lvdaxianerplus.storeport.core.StorageProvider;
 import cc.lvdaxianerplus.storeport.http.spring.StorePortHttpConfiguration;
+import cc.lvdaxianerplus.storeport.http.spring.StorePortHttpExceptionHandler;
 import cc.lvdaxianerplus.storeport.provider.localfs.LocalFileSystemStorageProvider;
 import cc.lvdaxianerplus.storeport.router.DefaultStorageRouter;
 import cc.lvdaxianerplus.storeport.router.RoutingStorageClient;
@@ -24,7 +25,7 @@ import org.springframework.context.annotation.Import;
  * @date 2026-05-18
  */
 @Configuration
-@Import(StorePortHttpConfiguration.class)
+@Import({StorePortHttpConfiguration.class, StorePortHttpExceptionHandler.class})
 @EnableConfigurationProperties(StorePortDemoProperties.class)
 public class StorePortDemoConfiguration {
 

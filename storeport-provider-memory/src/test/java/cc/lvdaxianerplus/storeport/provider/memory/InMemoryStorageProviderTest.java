@@ -100,10 +100,130 @@ class InMemoryStorageProviderTest {
         provider.put(profile, createRequest("images/b.txt", "B", true));
         provider.put(profile, createRequest("docs/readme.txt", "C", true));
 
-        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 1));
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 1, null, null, false));
 
         assertEquals(1, result.objects().size());
         assertEquals("images/a.txt", result.objects().get(0).objectKey());
+        assertTrue(result.truncated());
+        assertEquals("images/a.txt", result.nextCursor());
+    }
+
+    /**
+     * 验证目录视图可返回当前层对象与子目录前缀。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldListCurrentLevelObjectsAndCommonPrefixes() {
+        InMemoryStorageProvider provider = new InMemoryStorageProvider();
+        StorageProfile profile = createProfile("memory-a", Map.of(NAMESPACE_PROPERTY, "space-a"));
+
+        provider.put(profile, createRequest("images/a.txt", "A", true));
+        provider.put(profile, createRequest("images/2026/b.txt", "B", true));
+        provider.put(profile, createRequest("images/2027/c.txt", "C", true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 10, "/", null, false));
+
+        assertEquals(1, result.objects().size());
+        assertEquals("images/a.txt", result.objects().get(0).objectKey());
+        assertEquals(2, result.commonPrefixes().size());
+        assertEquals("images/2026/", result.commonPrefixes().get(0));
+        assertEquals("images/2027/", result.commonPrefixes().get(1));
+        assertFalse(result.truncated());
+    }
+
+    /**
+     * 验证平铺列表支持基于 cursor 的续读。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldContinueFlatListingFromCursor() {
+        InMemoryStorageProvider provider = new InMemoryStorageProvider();
+        StorageProfile profile = createProfile("memory-a", Map.of(NAMESPACE_PROPERTY, "space-a"));
+
+        provider.put(profile, createRequest("images/a.txt", "A", true));
+        provider.put(profile, createRequest("images/b.txt", "B", true));
+        provider.put(profile, createRequest("images/c.txt", "C", true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 1, null, "images/a.txt", false));
+
+        assertEquals(1, result.objects().size());
+        assertEquals("images/b.txt", result.objects().get(0).objectKey());
+        assertTrue(result.truncated());
+        assertEquals("images/b.txt", result.nextCursor());
+    }
+
+    /**
+     * 验证目录视图支持基于 cursor 的续读。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldContinueDirectoryViewFromCursor() {
+        InMemoryStorageProvider provider = new InMemoryStorageProvider();
+        StorageProfile profile = createProfile("memory-a", Map.of(NAMESPACE_PROPERTY, "space-a"));
+
+        provider.put(profile, createRequest("images/a.txt", "A", true));
+        provider.put(profile, createRequest("images/2026/b.txt", "B", true));
+        provider.put(profile, createRequest("images/2027/c.txt", "C", true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 1, "/", "images/2026/", false));
+
+        assertEquals(0, result.objects().size());
+        assertEquals(1, result.commonPrefixes().size());
+        assertEquals("images/2027/", result.commonPrefixes().get(0));
+        assertTrue(result.truncated());
+        assertEquals("images/2027/", result.nextCursor());
+    }
+
+    /**
+     * 验证递归目录视图会展开返回全部对象。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldExpandAllObjectsWhenRecursiveDirectoryViewEnabled() {
+        InMemoryStorageProvider provider = new InMemoryStorageProvider();
+        StorageProfile profile = createProfile("memory-a", Map.of(NAMESPACE_PROPERTY, "space-a"));
+
+        provider.put(profile, createRequest("images/a.txt", "A", true));
+        provider.put(profile, createRequest("images/2026/b.txt", "B", true));
+        provider.put(profile, createRequest("images/2027/c.txt", "C", true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 10, "/", null, true));
+
+        assertEquals(3, result.objects().size());
+        assertTrue(result.commonPrefixes().isEmpty());
+        assertEquals("images/2026/b.txt", result.objects().get(0).objectKey());
+        assertEquals("images/2027/c.txt", result.objects().get(1).objectKey());
+        assertEquals("images/a.txt", result.objects().get(2).objectKey());
+    }
+
+    /**
+     * 验证目录视图会将以分隔符结尾的对象键折叠为目录前缀。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-19
+     */
+    @Test
+    void shouldCollapseTrailingDelimiterObjectIntoCommonPrefixInDirectoryView() {
+        InMemoryStorageProvider provider = new InMemoryStorageProvider();
+        StorageProfile profile = createProfile("memory-a", Map.of(NAMESPACE_PROPERTY, "space-a"));
+
+        provider.put(profile, createRequest("images/nested/", "A", true));
+        provider.put(profile, createRequest("images/nested/file.txt", "B", true));
+
+        ListObjectsResult result = provider.list(profile, new ListObjectsRequest("images/", 10, "/", null, false));
+
+        assertTrue(result.objects().isEmpty());
+        assertEquals(1, result.commonPrefixes().size());
+        assertEquals("images/nested/", result.commonPrefixes().get(0));
+        assertFalse(result.truncated());
     }
 
     /**

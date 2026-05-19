@@ -1,6 +1,8 @@
 package cc.lvdaxianerplus.storeport.provider.memory;
 
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.immutableStringMap;
+import static cc.lvdaxianerplus.storeport.core.internal.ListObjectsPagination.estimateListCapacity;
+import static cc.lvdaxianerplus.storeport.core.internal.ListObjectsPagination.paginate;
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.normalizeOptionalText;
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNull;
 
@@ -26,6 +28,8 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -140,19 +144,22 @@ public final class InMemoryStorageProvider implements StorageProvider {
         StorageProfile checkedProfile = requireProfile(profile);
         ListObjectsRequest checkedRequest = requireListRequest(request);
         String namespacePrefix = storageNamespacePrefix(checkedProfile);
-        java.util.List<ObjectMetadata> objects = new ArrayList<>(estimateListCapacity(checkedRequest.limit()));
+        List<ObjectMetadata> objects = new ArrayList<>(estimateListCapacity(checkedRequest.limit()));
+        java.util.Set<String> commonPrefixes = new LinkedHashSet<>(estimateListCapacity(checkedRequest.limit()));
 
         // 仅遍历当前 namespace 和 bucket 下对象，再在内存中过滤 prefix 与 limit。
         for (Map.Entry<String, StoredEntry> entry : entries.entrySet()) {
             if (entry.getKey().startsWith(namespacePrefix)) {
-                addMatchedObject(objects, entry.getKey(), entry.getValue(), checkedRequest, namespacePrefix.length());
+                addMatchedObject(objects, commonPrefixes, entry.getKey(), entry.getValue(), checkedRequest, namespacePrefix.length());
             } else {
                 // 非当前 namespace 的对象直接跳过。
             }
         }
 
         objects.sort(Comparator.comparing(ObjectMetadata::objectKey));
-        return new ListObjectsResult(applyLimit(objects, checkedRequest.limit()));
+        List<String> orderedCommonPrefixes = new ArrayList<>(commonPrefixes);
+        orderedCommonPrefixes.sort(String::compareTo);
+        return paginate(objects, orderedCommonPrefixes, checkedRequest);
     }
 
     /**
@@ -365,6 +372,7 @@ public final class InMemoryStorageProvider implements StorageProvider {
      */
     private void addMatchedObject(
         java.util.List<ObjectMetadata> objects,
+        java.util.Set<String> commonPrefixes,
         String storageKey,
         StoredEntry entry,
         ListObjectsRequest request,
@@ -373,11 +381,76 @@ public final class InMemoryStorageProvider implements StorageProvider {
         String objectKey = storageKey.substring(objectKeyOffset);
         String prefix = request.prefix();
 
-        // prefix 命中时加入结果，否则跳过。
+        // prefix 命中时继续判断目录层级，否则跳过。
         if (prefix == null || objectKey.startsWith(prefix)) {
-            objects.add(toObjectMetadata(objectKey, entry));
+            if (shouldAddAsFlatObject(request)) {
+                addFlatListedObject(objects, objectKey, entry);
+            } else {
+                addDirectoryViewResult(objects, commonPrefixes, objectKey, entry, prefix, request.delimiter());
+            }
         } else {
             // 当前对象不匹配 prefix。
+        }
+    }
+
+    /**
+     * 判断当前请求是否应按平铺对象视图返回结果。
+     *
+     * @param request 列表请求
+     * @return true 表示平铺视图，false 表示目录聚合视图
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private boolean shouldAddAsFlatObject(ListObjectsRequest request) {
+        if (request.delimiter() == null) {
+            return true;
+        } else {
+            return request.recursive();
+        }
+    }
+
+    /**
+     * 追加平铺对象结果。
+     *
+     * @param objects 结果对象列表
+     * @param objectKey 对象键
+     * @param entry 内存条目
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void addFlatListedObject(java.util.List<ObjectMetadata> objects, String objectKey, StoredEntry entry) {
+        objects.add(toObjectMetadata(objectKey, entry));
+    }
+
+    /**
+     * 追加目录视图结果。
+     *
+     * @param objects 当前层对象列表
+     * @param commonPrefixes 当前层目录前缀集合
+     * @param objectKey 对象键
+     * @param entry 内存条目
+     * @param prefix 查询前缀
+     * @param delimiter 目录分隔符
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private void addDirectoryViewResult(
+        java.util.List<ObjectMetadata> objects,
+        java.util.Set<String> commonPrefixes,
+        String objectKey,
+        StoredEntry entry,
+        String prefix,
+        String delimiter
+    ) {
+        String normalizedPrefix = prefix == null ? "" : prefix;
+        String remainingPath = objectKey.substring(normalizedPrefix.length());
+        int delimiterIndex = remainingPath.indexOf(delimiter);
+
+        // 当前层直接文件进入 objects，子路径则归并到 commonPrefixes。
+        if (delimiterIndex < 0) {
+            objects.add(toObjectMetadata(objectKey, entry));
+        } else {
+            commonPrefixes.add(normalizedPrefix + remainingPath.substring(0, delimiterIndex + delimiter.length()));
         }
     }
 
@@ -399,40 +472,6 @@ public final class InMemoryStorageProvider implements StorageProvider {
             entry.lastModified(),
             entry.metadata()
         );
-    }
-
-    /**
-     * 按 limit 截断结果列表。
-     *
-     * @param objects 原始结果列表
-     * @param limit 返回上限
-     * @return 截断后的结果列表
-     * @author lvdaxianerplus
-     * @date 2026-05-18
-     */
-    private java.util.List<ObjectMetadata> applyLimit(java.util.List<ObjectMetadata> objects, Integer limit) {
-        if (limit != null && objects.size() > limit) {
-            return objects.subList(0, limit);
-        } else {
-            return objects;
-        }
-    }
-
-    /**
-     * 估算列表结果集合初始容量。
-     *
-     * @param limit 请求限制
-     * @return 建议容量
-     * @author lvdaxianerplus
-     * @date 2026-05-18
-     */
-    private int estimateListCapacity(Integer limit) {
-        // limit 存在时按 limit 预估，否则使用保守默认值减少扩容。
-        if (limit != null) {
-            return limit;
-        } else {
-            return Math.max(16, entries.size());
-        }
     }
 
     /**

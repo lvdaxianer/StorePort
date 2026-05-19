@@ -6,7 +6,6 @@ import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireN
 import cc.lvdaxianerplus.storeport.core.StorageClient;
 import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
-import cc.lvdaxianerplus.storeport.core.model.ListObjectsRequest;
 import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
 import cc.lvdaxianerplus.storeport.core.model.StatObjectRequest;
@@ -20,6 +19,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -145,8 +145,7 @@ public final class StoreObjectController {
      * 列出对象元信息。
      *
      * @param profileId profile 标识
-     * @param prefix 对象键前缀，可为空
-     * @param limit 返回上限，可为空
+     * @param query 列表查询参数
      * @return 列表响应
      * @author lvdaxianerplus
      * @date 2026-05-18
@@ -154,25 +153,36 @@ public final class StoreObjectController {
     @GetMapping("/{profileId}/list")
     public ResponseEntity<StoreObjectListResponse> listObjects(
         @PathVariable("profileId") String profileId,
-        @RequestParam(value = "prefix", required = false) String prefix,
-        @RequestParam(value = "limit", required = false) Integer limit
+        @ModelAttribute StoreObjectListQuery query
     ) {
         String checkedProfileId = requireProfileId(profileId);
-        ListObjectsResult result = storageClient.list(checkedProfileId, new ListObjectsRequest(prefix, limit));
+        ListObjectsResult result = storageClient.list(checkedProfileId, requireListQuery(query).toRequest());
         return ResponseEntity.ok(toListResponse(result));
     }
 
     /**
-     * 构建对象响应头。
+     * 读取对象元数据。
      *
      * @param profileId profile 标识
      * @param objectKey 对象键
-     * @return 响应头
+     * @return 对象元数据
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
     private ObjectMetadata loadObjectMetadata(String profileId, String objectKey) {
         return storageClient.stat(profileId, new StatObjectRequest(objectKey));
+    }
+
+    /**
+     * 校验列表查询参数对象不能为空。
+     *
+     * @param query 列表查询参数
+     * @return 已校验查询参数
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private StoreObjectListQuery requireListQuery(StoreObjectListQuery query) {
+        return requireNonNull(query, "query");
     }
 
     /**
@@ -243,7 +253,7 @@ public final class StoreObjectController {
             objects.add(toMetadataResponse(object));
         }
 
-        return new StoreObjectListResponse(objects);
+        return new StoreObjectListResponse(objects, result.commonPrefixes(), result.nextCursor(), result.truncated());
     }
 
     /**

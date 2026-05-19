@@ -3,6 +3,7 @@ package cc.lvdaxianerplus.storeport.http.spring;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cc.lvdaxianerplus.storeport.core.StorageClient;
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
@@ -158,12 +159,40 @@ class StoreObjectControllerTest {
     void shouldReturnStructuredListResponse() {
         StoreObjectController controller = new StoreObjectController(new StubStorageClient());
 
-        ResponseEntity<StoreObjectListResponse> response = controller.listObjects(PROFILE_ID, "images/", 1);
+        ResponseEntity<StoreObjectListResponse> response = controller.listObjects(
+            PROFILE_ID,
+            new StoreObjectListQuery("images/", 1, "/", null, false)
+        );
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertNotNull(response.getBody());
         assertEquals(1, response.getBody().objects().size());
         assertEquals("images/demo.txt", response.getBody().objects().get(0).objectKey());
+        assertEquals(1, response.getBody().commonPrefixes().size());
+        assertEquals("images/nested/", response.getBody().commonPrefixes().get(0));
+        assertTrue(response.getBody().truncated());
+        assertEquals("images/nested/", response.getBody().nextCursor());
+    }
+
+    /**
+     * 验证递归目录视图会返回展开对象列表。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnExpandedObjectsForRecursiveDirectoryView() {
+        StoreObjectController controller = new StoreObjectController(new StubStorageClient());
+
+        ResponseEntity<StoreObjectListResponse> response = controller.listObjects(
+            PROFILE_ID,
+            new StoreObjectListQuery("images/", 10, "/", null, true)
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(2, response.getBody().objects().size());
+        assertTrue(response.getBody().commonPrefixes().isEmpty());
     }
 
     /**
@@ -285,9 +314,26 @@ class StoreObjectControllerTest {
          */
         @Override
         public ListObjectsResult list(String profileId, ListObjectsRequest request) {
-            return new ListObjectsResult(java.util.List.of(
-                new ObjectMetadata("images/demo.txt", 5L, "text/plain", "demo-etag", Instant.ofEpochMilli(LAST_MODIFIED), Map.of("source", "demo"))
-            ));
+            if (request.recursive()) {
+                return new ListObjectsResult(
+                    java.util.List.of(
+                        new ObjectMetadata("images/demo.txt", 5L, "text/plain", "demo-etag", Instant.ofEpochMilli(LAST_MODIFIED), Map.of("source", "demo")),
+                        new ObjectMetadata("images/nested/deep.txt", 9L, "text/plain", "deep-etag", Instant.ofEpochMilli(LAST_MODIFIED), Map.of("source", "demo"))
+                    ),
+                    java.util.List.of(),
+                    null,
+                    false
+                );
+            } else {
+                return new ListObjectsResult(
+                    java.util.List.of(
+                        new ObjectMetadata("images/demo.txt", 5L, "text/plain", "demo-etag", Instant.ofEpochMilli(LAST_MODIFIED), Map.of("source", "demo"))
+                    ),
+                    java.util.List.of("images/nested/"),
+                    "images/nested/",
+                    true
+                );
+            }
         }
 
         /**

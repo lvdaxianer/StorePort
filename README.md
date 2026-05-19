@@ -130,11 +130,113 @@ curl -H 'If-None-Match: "<etag-from-head>"' \
 curl "http://localhost:8080/objects/local-demo/metadata?objectKey=images/logo.txt"
 ```
 
+典型返回如下：
+
+```json
+{
+  "objectKey": "images/logo.txt",
+  "contentLength": 20,
+  "contentType": "text/plain",
+  "etag": "7a8d0f...",
+  "lastModified": "2026-05-18T09:24:02.000Z",
+  "metadata": {
+    "source": "demo-bootstrap"
+  }
+}
+```
+
 如果你希望浏览某个 profile 下的已保存对象，可以访问列表接口：
 
 ```bash
 curl "http://localhost:8080/objects/local-demo/list?limit=10"
 curl "http://localhost:8080/objects/local-demo/list?prefix=images/&limit=10"
+curl "http://localhost:8080/objects/local-demo/list?prefix=images/&delimiter=/&limit=10"
+curl "http://localhost:8080/objects/local-demo/list?prefix=images/&delimiter=/&recursive=true&limit=10"
+curl "http://localhost:8080/objects/local-demo/list?limit=1&cursor=docs/readme.txt"
+```
+
+平铺列表会返回对象集合：
+
+```json
+{
+  "objects": [
+    {
+      "objectKey": "docs/readme.txt",
+      "contentLength": 18,
+      "contentType": "text/plain",
+      "etag": "3c2b1a...",
+      "lastModified": "2026-05-18T09:24:02.000Z",
+      "metadata": {
+        "source": "demo-bootstrap"
+      }
+    },
+    {
+      "objectKey": "images/logo.txt",
+      "contentLength": 20,
+      "contentType": "text/plain",
+      "etag": "7a8d0f...",
+      "lastModified": "2026-05-18T09:24:02.000Z",
+      "metadata": {
+        "source": "demo-bootstrap"
+      }
+    }
+  ],
+  "commonPrefixes": [],
+  "nextCursor": null,
+  "truncated": false
+}
+```
+
+目录视图适合只看当前层：
+
+```bash
+curl "http://localhost:8080/objects/local-demo/list?prefix=&delimiter=/&limit=10"
+```
+
+典型返回如下：
+
+```json
+{
+  "objects": [],
+  "commonPrefixes": [
+    "docs/",
+    "images/"
+  ],
+  "nextCursor": null,
+  "truncated": false
+}
+```
+
+递归目录视图会展开返回全部对象，不再返回 `commonPrefixes`：
+
+```bash
+curl "http://localhost:8080/objects/local-demo/list?prefix=&delimiter=/&recursive=true&limit=10"
+```
+
+分页场景下，`nextCursor` 可能是原始对象键，也可能是 StorePort 为避免同名目录/对象歧义生成的不透明游标；调用方应原样回填到下一次请求：
+
+```bash
+curl "http://localhost:8080/objects/local-demo/list?limit=1"
+curl "http://localhost:8080/objects/local-demo/list?limit=1&cursor=docs/readme.txt"
+```
+
+当请求参数非法时，HTTP 层会返回统一的 400 JSON：
+
+```bash
+curl "http://localhost:8080/objects/local-demo/list?delimiter=-"
+curl "http://localhost:8080/objects/local-demo/list?limit=0"
+```
+
+典型错误响应如下：
+
+```json
+{
+  "code": "INVALID_REQUEST",
+  "message": "delimiter must be / when provided",
+  "status": 400,
+  "path": "/objects/local-demo/list",
+  "timestamp": "2026-05-18T09:24:02.000Z"
+}
 ```
 
 ## Build

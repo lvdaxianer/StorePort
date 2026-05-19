@@ -1,9 +1,11 @@
 package cc.lvdaxianerplus.storeport.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cc.lvdaxianerplus.storeport.core.CredentialRef;
 import cc.lvdaxianerplus.storeport.core.StorageCredentials;
@@ -149,16 +151,55 @@ class RequestModelTest {
      */
     @Test
     void shouldNormalizeListRequestAndRejectIllegalLimit() {
-        ListObjectsRequest request = new ListObjectsRequest(" ", null);
+        ListObjectsRequest request = new ListObjectsRequest(" ", null, " ", " ", false);
 
         assertNull(request.prefix());
         assertNull(request.limit());
+        assertNull(request.delimiter());
+        assertNull(request.cursor());
+        assertFalse(request.recursive());
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
-            new ListObjectsRequest("images/", 0)
+            new ListObjectsRequest("images/", 0, null, null, false)
         );
 
         assertEquals("limit must be greater than 0", error.getMessage());
+    }
+
+    /**
+     * 验证列表请求会规范化 delimiter 并拒绝非法值。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldNormalizeDelimiterAndRejectUnsupportedDelimiter() {
+        ListObjectsRequest request = new ListObjectsRequest("images/", 10, "/", " ", true);
+
+        assertEquals("/", request.delimiter());
+        assertNull(request.cursor());
+        assertTrue(request.recursive());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            new ListObjectsRequest("images/", 10, "-", null, false)
+        );
+
+        assertEquals("delimiter must be / when provided", error.getMessage());
+    }
+
+    /**
+     * 验证未指定 delimiter 时不允许启用递归目录视图。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldRejectRecursiveWithoutDelimiter() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+            new ListObjectsRequest("images/", 10, null, null, true)
+        );
+
+        assertEquals("recursive requires delimiter to be /", error.getMessage());
     }
 
     /**
@@ -171,12 +212,16 @@ class RequestModelTest {
     void shouldFreezeListObjectsResult() {
         ListObjectsResult result = new ListObjectsResult(List.of(
             new ObjectMetadata(OBJECT_KEY, 1L, CONTENT_TYPE_PNG, "etag", Instant.now(), Map.of())
-        ));
+        ), List.of(), "images/b.png", true);
 
         assertEquals(1, result.objects().size());
+        assertEquals(0, result.commonPrefixes().size());
+        assertEquals("images/b.png", result.nextCursor());
+        assertTrue(result.truncated());
         assertThrows(UnsupportedOperationException.class, () -> result.objects().add(
             new ObjectMetadata("other.txt", 1L, CONTENT_TYPE_PNG, "etag", Instant.now(), Map.of())
         ));
+        assertThrows(UnsupportedOperationException.class, () -> result.commonPrefixes().add("images/"));
     }
 
     /**

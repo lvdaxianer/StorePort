@@ -142,4 +142,68 @@ class StorePortHttpDemoApplicationTest {
             .andExpect(content().string(containsString("\"objectKey\":\"" + OBJECT_KEY + "\"")))
             .andExpect(content().string(containsString("\"objectKey\":\"" + SECONDARY_OBJECT_KEY + "\"")));
     }
+
+    /**
+     * 验证 demo 列表接口支持目录视图浏览。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldListCommonPrefixesThroughHttp() throws Exception {
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("prefix", "").param("delimiter", "/").param("limit", "10"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("\"commonPrefixes\":[\"docs/\",\"images/\"]")));
+    }
+
+    /**
+     * 验证 demo 列表接口支持递归目录展开。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldExpandRecursiveListThroughHttp() throws Exception {
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("prefix", "").param("delimiter", "/").param("recursive", "true").param("limit", "10"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("\"objectKey\":\"" + OBJECT_KEY + "\"")))
+            .andExpect(content().string(containsString("\"objectKey\":\"" + SECONDARY_OBJECT_KEY + "\"")))
+            .andExpect(content().string(containsString("\"commonPrefixes\":[]")))
+            .andExpect(content().string(containsString("\"truncated\":false")));
+    }
+
+    /**
+     * 验证 demo 列表接口支持分页游标。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldPaginateListThroughHttp() throws Exception {
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("limit", "1"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("\"truncated\":true")))
+            .andExpect(content().string(containsString("\"nextCursor\"")));
+    }
+
+    /**
+     * 验证 demo 集成场景下非法参数仍会返回统一 400 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnUnifiedBadRequestThroughDemoHttp() throws Exception {
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("delimiter", "-"))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string(containsString("\"code\":\"INVALID_REQUEST\"")))
+            .andExpect(content().string(containsString("\"message\":\"delimiter must be / when provided\"")))
+            .andExpect(content().string(containsString("\"status\":400")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "/list\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
 }

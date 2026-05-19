@@ -71,7 +71,7 @@ class RoutingStorageClientTest {
         StorageProfile profile = createProfile(PROFILE_ID, PROVIDER_TYPE);
         RoutingStorageClient client = createClient(Map.of(PROVIDER_TYPE, new StubProvider()), profileId -> profile);
 
-        ListObjectsResult result = client.list(PROFILE_ID, new ListObjectsRequest("images/", 1));
+        ListObjectsResult result = client.list(PROFILE_ID, new ListObjectsRequest("images/", 1, null, null, false));
 
         assertEquals(1, result.objects().size());
         assertEquals("images/demo.txt", result.objects().get(0).objectKey());
@@ -461,7 +461,7 @@ class RoutingStorageClientTest {
         public ListObjectsResult list(StorageProfile profile, ListObjectsRequest request) {
             return new ListObjectsResult(java.util.List.of(
                 new ObjectMetadata("images/demo.txt", 5L, CONTENT_TYPE_TEXT, "etag-1", Instant.parse("2026-05-18T00:00:00Z"), Map.of())
-            ));
+            ), java.util.List.of(), null, false);
         }
 
         /**

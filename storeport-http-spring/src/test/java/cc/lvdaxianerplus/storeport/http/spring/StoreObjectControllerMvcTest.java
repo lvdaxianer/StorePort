@@ -49,7 +49,7 @@ class StoreObjectControllerMvcTest {
      */
     @Test
     void shouldServeNestedObjectKeyThroughMvcRoute() throws Exception {
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+        MockMvc mockMvc = createMockMvc();
 
         mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
             .andExpect(status().isOk())
@@ -67,7 +67,7 @@ class StoreObjectControllerMvcTest {
      */
     @Test
     void shouldServeHeadRequestThroughMvcRoute() throws Exception {
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+        MockMvc mockMvc = createMockMvc();
 
         mockMvc.perform(head("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
             .andExpect(status().isOk())
@@ -84,7 +84,7 @@ class StoreObjectControllerMvcTest {
      */
     @Test
     void shouldReturnNotModifiedThroughMvcRoute() throws Exception {
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+        MockMvc mockMvc = createMockMvc();
 
         mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY).header("If-None-Match", ETAG))
             .andExpect(status().isNotModified())
@@ -100,7 +100,7 @@ class StoreObjectControllerMvcTest {
      */
     @Test
     void shouldServeMetadataRouteThroughMvc() throws Exception {
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+        MockMvc mockMvc = createMockMvc();
 
         mockMvc.perform(get("/objects/{profileId}/metadata", PROFILE_ID).param("objectKey", OBJECT_KEY))
             .andExpect(status().isOk())
@@ -119,12 +119,167 @@ class StoreObjectControllerMvcTest {
      */
     @Test
     void shouldServeListRouteThroughMvc() throws Exception {
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient())).build();
+        MockMvc mockMvc = createMockMvc();
 
-        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("prefix", "images/").param("limit", "1"))
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("prefix", "images/").param("limit", "1").param("delimiter", "/").param("cursor", "images/a.txt").param("recursive", "false"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("\"objects\"")))
-            .andExpect(content().string(containsString("\"objectKey\":\"images/demo.txt\"")));
+            .andExpect(content().string(containsString("\"objectKey\":\"images/demo.txt\"")))
+            .andExpect(content().string(containsString("\"commonPrefixes\":[\"images/nested/\"]")))
+            .andExpect(content().string(containsString("\"nextCursor\":\"images/nested/\"")))
+            .andExpect(content().string(containsString("\"truncated\":true")));
+    }
+
+    /**
+     * 验证递归目录视图路由可返回展开对象列表。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldServeRecursiveListRouteThroughMvc() throws Exception {
+        MockMvc mockMvc = createMockMvc();
+
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("prefix", "images/").param("limit", "10").param("delimiter", "/").param("recursive", "true"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("\"objectKey\":\"images/demo.txt\"")))
+            .andExpect(content().string(containsString("\"objectKey\":\"images/nested/deep.txt\"")))
+            .andExpect(content().string(containsString("\"commonPrefixes\":[]")))
+            .andExpect(content().string(containsString("\"truncated\":false")));
+    }
+
+    /**
+     * 验证非法 delimiter 会返回统一 400 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnBadRequestForInvalidDelimiter() throws Exception {
+        MockMvc mockMvc = createMockMvc();
+
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("delimiter", "-"))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string(containsString("\"code\":\"INVALID_REQUEST\"")))
+            .andExpect(content().string(containsString("\"message\":\"delimiter must be / when provided\"")))
+            .andExpect(content().string(containsString("\"status\":400")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "/list\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
+
+    /**
+     * 验证非法 limit 会返回统一 400 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnBadRequestForInvalidLimit() throws Exception {
+        MockMvc mockMvc = createMockMvc();
+
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("limit", "0"))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string(containsString("\"code\":\"INVALID_REQUEST\"")))
+            .andExpect(content().string(containsString("\"message\":\"limit must be greater than 0\"")))
+            .andExpect(content().string(containsString("\"status\":400")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "/list\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
+
+    /**
+     * 验证 limit 格式错误会返回统一 400 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnBadRequestForInvalidLimitFormat() throws Exception {
+        MockMvc mockMvc = createMockMvc();
+
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("limit", "abc"))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string(containsString("\"code\":\"INVALID_REQUEST\"")))
+            .andExpect(content().string(containsString("\"message\":\"limit has invalid format\"")))
+            .andExpect(content().string(containsString("\"status\":400")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "/list\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
+
+    /**
+     * 验证 recursive 格式错误会返回统一 400 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnBadRequestForInvalidRecursiveFormat() throws Exception {
+        MockMvc mockMvc = createMockMvc();
+
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("recursive", "abc"))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string(containsString("\"code\":\"INVALID_REQUEST\"")))
+            .andExpect(content().string(containsString("\"message\":\"recursive has invalid format\"")))
+            .andExpect(content().string(containsString("\"status\":400")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "/list\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
+
+    /**
+     * 验证 recursive 缺少 delimiter 时会返回统一 400 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnBadRequestWhenRecursiveMissingDelimiter() throws Exception {
+        MockMvc mockMvc = createMockMvc();
+
+        mockMvc.perform(get("/objects/{profileId}/list", PROFILE_ID).param("recursive", "true"))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string(containsString("\"code\":\"INVALID_REQUEST\"")))
+            .andExpect(content().string(containsString("\"message\":\"recursive requires delimiter to be /\"")))
+            .andExpect(content().string(containsString("\"status\":400")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "/list\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
+
+    /**
+     * 验证缺失 objectKey 会返回统一 400 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    @Test
+    void shouldReturnBadRequestForMissingObjectKey() throws Exception {
+        MockMvc mockMvc = createMockMvc();
+
+        mockMvc.perform(get("/objects/{profileId}", PROFILE_ID))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string(containsString("\"code\":\"INVALID_REQUEST\"")))
+            .andExpect(content().string(containsString("\"message\":\"objectKey must not be null\"")))
+            .andExpect(content().string(containsString("\"status\":400")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
+
+    /**
+     * 创建包含异常映射的 MockMvc。
+     *
+     * @return MockMvc 实例
+     * @author lvdaxianerplus
+     * @date 2026-05-18
+     */
+    private MockMvc createMockMvc() {
+        return MockMvcBuilders.standaloneSetup(new StoreObjectController(new StubStorageClient()))
+            .setControllerAdvice(new StorePortHttpExceptionHandler())
+            .build();
     }
 
     /**
@@ -178,9 +333,26 @@ class StoreObjectControllerMvcTest {
 
         @Override
         public ListObjectsResult list(String profileId, ListObjectsRequest request) {
-            return new ListObjectsResult(java.util.List.of(
-                new ObjectMetadata("images/demo.txt", 5L, "text/plain", "demo-etag", Instant.parse("2026-05-18T00:00:00Z"), Map.of("source", "demo"))
-            ));
+            if (request.recursive()) {
+                return new ListObjectsResult(
+                    java.util.List.of(
+                        new ObjectMetadata("images/demo.txt", 5L, "text/plain", "demo-etag", Instant.parse("2026-05-18T00:00:00Z"), Map.of("source", "demo")),
+                        new ObjectMetadata("images/nested/deep.txt", 9L, "text/plain", "deep-etag", Instant.parse("2026-05-18T00:00:00Z"), Map.of("source", "demo"))
+                    ),
+                    java.util.List.of(),
+                    null,
+                    false
+                );
+            } else {
+                return new ListObjectsResult(
+                    java.util.List.of(
+                        new ObjectMetadata("images/demo.txt", 5L, "text/plain", "demo-etag", Instant.parse("2026-05-18T00:00:00Z"), Map.of("source", "demo"))
+                    ),
+                    java.util.List.of("images/nested/"),
+                    "images/nested/",
+                    true
+                );
+            }
         }
 
         @Override
