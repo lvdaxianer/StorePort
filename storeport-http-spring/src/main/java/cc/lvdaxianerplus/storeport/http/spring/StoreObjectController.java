@@ -4,7 +4,7 @@ import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireN
 import static cc.lvdaxianerplus.storeport.core.internal.ModelValidation.requireNonNull;
 
 import cc.lvdaxianerplus.storeport.core.StorageClient;
-import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
+import cc.lvdaxianerplus.storeport.core.exception.StorageOperationException;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ListObjectsResult;
 import cc.lvdaxianerplus.storeport.core.model.ObjectMetadata;
@@ -70,18 +70,13 @@ public final class StoreObjectController {
     ) {
         String checkedProfileId = requireProfileId(profileId);
         String checkedObjectKey = requireObjectKey(objectKey);
+        ObjectMetadata metadata = loadObjectMetadata(checkedProfileId, checkedObjectKey);
 
-        try {
-            ObjectMetadata metadata = loadObjectMetadata(checkedProfileId, checkedObjectKey);
-
-            // 条件命中时直接返回 304，避免重复传输对象内容。
-            if (isNotModified(ifNoneMatch, metadata)) {
-                return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(buildObjectHeaders(metadata)).build();
-            } else {
-                return buildObjectContentResponse(checkedProfileId, checkedObjectKey, metadata);
-            }
-        } catch (StorageNotFoundException error) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        // 条件命中时直接返回 304，避免重复传输对象内容。
+        if (isNotModified(ifNoneMatch, metadata)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(buildObjectHeaders(metadata)).build();
+        } else {
+            return buildObjectContentResponse(checkedProfileId, checkedObjectKey, metadata);
         }
     }
 
@@ -102,18 +97,13 @@ public final class StoreObjectController {
     ) {
         String checkedProfileId = requireProfileId(profileId);
         String checkedObjectKey = requireObjectKey(objectKey);
+        ObjectMetadata metadata = loadObjectMetadata(checkedProfileId, checkedObjectKey);
 
-        try {
-            ObjectMetadata metadata = loadObjectMetadata(checkedProfileId, checkedObjectKey);
-
-            // 条件命中时只返回未修改状态与缓存相关响应头。
-            if (isNotModified(ifNoneMatch, metadata)) {
-                return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(buildObjectHeaders(metadata)).build();
-            } else {
-                return ResponseEntity.ok().headers(buildObjectHeaders(metadata)).build();
-            }
-        } catch (StorageNotFoundException error) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        // 条件命中时只返回未修改状态与缓存相关响应头。
+        if (isNotModified(ifNoneMatch, metadata)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(buildObjectHeaders(metadata)).build();
+        } else {
+            return ResponseEntity.ok().headers(buildObjectHeaders(metadata)).build();
         }
     }
 
@@ -133,12 +123,7 @@ public final class StoreObjectController {
     ) {
         String checkedProfileId = requireProfileId(profileId);
         String checkedObjectKey = requireObjectKey(objectKey);
-
-        try {
-            return ResponseEntity.ok(toMetadataResponse(loadObjectMetadata(checkedProfileId, checkedObjectKey)));
-        } catch (StorageNotFoundException error) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
-        }
+        return ResponseEntity.ok(toMetadataResponse(loadObjectMetadata(checkedProfileId, checkedObjectKey)));
     }
 
     /**
@@ -215,7 +200,7 @@ public final class StoreObjectController {
         try (StoredObject object = storageClient.get(profileId, new GetObjectRequest(objectKey))) {
             return ResponseEntity.ok().headers(buildObjectHeaders(metadata)).body(object.content().readAllBytes());
         } catch (IOException error) {
-            throw new IllegalStateException("failed to stream object content", error);
+            throw new StorageOperationException("failed to stream object content: " + objectKey, error);
         }
     }
 

@@ -270,6 +270,50 @@ class StoreObjectControllerMvcTest {
     }
 
     /**
+     * 验证缺失对象会返回统一 404 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-19
+     */
+    @Test
+    void shouldReturnUnifiedNotFoundForMissingObject() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new MissingStorageClient()))
+            .setControllerAdvice(new StorePortHttpExceptionHandler())
+            .build();
+
+        mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
+            .andExpect(status().isNotFound())
+            .andExpect(content().string(containsString("\"code\":\"NOT_FOUND\"")))
+            .andExpect(content().string(containsString("\"message\":\"object not found: " + OBJECT_KEY + "\"")))
+            .andExpect(content().string(containsString("\"status\":404")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
+
+    /**
+     * 验证对象流读取失败会返回统一 500 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-19
+     */
+    @Test
+    void shouldReturnUnifiedInternalServerErrorWhenStreamFails() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new StoreObjectController(new BrokenStreamStorageClient()))
+            .setControllerAdvice(new StorePortHttpExceptionHandler())
+            .build();
+
+        mockMvc.perform(get("/objects/{profileId}", PROFILE_ID).param("objectKey", OBJECT_KEY))
+            .andExpect(status().isInternalServerError())
+            .andExpect(content().string(containsString("\"code\":\"OPERATION_FAILED\"")))
+            .andExpect(content().string(containsString("\"message\":\"failed to stream object content: " + OBJECT_KEY + "\"")))
+            .andExpect(content().string(containsString("\"status\":500")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
+
+    /**
      * 创建包含异常映射的 MockMvc。
      *
      * @return MockMvc 实例
@@ -288,7 +332,7 @@ class StoreObjectControllerMvcTest {
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
-    private static final class StubStorageClient implements StorageClient {
+    private static class StubStorageClient implements StorageClient {
 
         @Override
         public PutObjectResult put(StorageProfile profile, PutObjectRequest request) {
@@ -388,6 +432,63 @@ class StoreObjectControllerMvcTest {
                 "text/plain",
                 "demo-etag",
                 Instant.parse("2026-05-18T00:00:00Z"),
+                Map.of("source", "demo")
+            );
+        }
+    }
+
+    /**
+     * 固定返回缺失对象异常的测试客户端。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-19
+     */
+    private static final class MissingStorageClient extends StubStorageClient {
+
+        /**
+         * stat 阶段直接返回缺失异常。
+         *
+         * @param profileId profile 标识
+         * @param request 元数据请求
+         * @return 不返回
+         * @author lvdaxianerplus
+         * @date 2026-05-19
+         */
+        @Override
+        public ObjectMetadata stat(String profileId, StatObjectRequest request) {
+            throw new StorageNotFoundException("object not found: " + request.objectKey());
+        }
+    }
+
+    /**
+     * 固定返回损坏输入流的测试客户端。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-19
+     */
+    private static final class BrokenStreamStorageClient extends StubStorageClient {
+
+        /**
+         * 返回会在读取时失败的对象内容。
+         *
+         * @param profileId profile 标识
+         * @param request 读取请求
+         * @return 损坏对象
+         * @author lvdaxianerplus
+         * @date 2026-05-19
+         */
+        @Override
+        public StoredObject get(String profileId, GetObjectRequest request) {
+            return new StoredObject(
+                request.objectKey(),
+                new java.io.InputStream() {
+                    @Override
+                    public int read() throws java.io.IOException {
+                        throw new java.io.IOException("broken stream");
+                    }
+                },
+                1L,
+                "text/plain",
                 Map.of("source", "demo")
             );
         }

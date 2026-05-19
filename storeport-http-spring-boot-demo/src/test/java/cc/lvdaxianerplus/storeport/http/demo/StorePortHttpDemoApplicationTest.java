@@ -206,4 +206,22 @@ class StorePortHttpDemoApplicationTest {
             .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "/list\"")))
             .andExpect(content().string(containsString("\"timestamp\"")));
     }
+
+    /**
+     * 验证 demo 集成场景下缺失对象会返回统一 404 错误响应。
+     *
+     * @throws Exception MVC 调用失败时抛出
+     * @author lvdaxianerplus
+     * @date 2026-05-19
+     */
+    @Test
+    void shouldReturnUnifiedNotFoundThroughDemoHttp() throws Exception {
+        mockMvc.perform(get("/objects/{profileId}/metadata", PROFILE_ID).param("objectKey", "missing/not-found.txt"))
+            .andExpect(status().isNotFound())
+            .andExpect(content().string(containsString("\"code\":\"NOT_FOUND\"")))
+            .andExpect(content().string(containsString("\"message\":\"object not found: missing/not-found.txt\"")))
+            .andExpect(content().string(containsString("\"status\":404")))
+            .andExpect(content().string(containsString("\"path\":\"/objects/" + PROFILE_ID + "/metadata\"")))
+            .andExpect(content().string(containsString("\"timestamp\"")));
+    }
 }

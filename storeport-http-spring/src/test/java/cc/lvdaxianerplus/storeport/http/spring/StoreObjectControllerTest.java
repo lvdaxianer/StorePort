@@ -3,11 +3,13 @@ package cc.lvdaxianerplus.storeport.http.spring;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cc.lvdaxianerplus.storeport.core.StorageClient;
 import cc.lvdaxianerplus.storeport.core.StorageProfile;
 import cc.lvdaxianerplus.storeport.core.exception.StorageNotFoundException;
+import cc.lvdaxianerplus.storeport.core.exception.StorageOperationException;
 import cc.lvdaxianerplus.storeport.core.model.DeleteObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.ExistsObjectRequest;
 import cc.lvdaxianerplus.storeport.core.model.GetObjectRequest;
@@ -80,18 +82,39 @@ class StoreObjectControllerTest {
     }
 
     /**
-     * 验证缺失对象会映射为 404。
+     * 验证缺失对象时控制器会向上抛出存储层异常。
      *
      * @author lvdaxianerplus
      * @date 2026-05-18
      */
     @Test
-    void shouldReturnNotFoundWhenObjectMissing() {
+    void shouldPropagateNotFoundWhenObjectMissing() {
         StoreObjectController controller = new StoreObjectController(new MissingStorageClient());
 
-        ResponseEntity<byte[]> response = controller.getObject(PROFILE_ID, OBJECT_KEY, null);
+        StorageNotFoundException error = assertThrows(
+            StorageNotFoundException.class,
+            () -> controller.getObject(PROFILE_ID, OBJECT_KEY, null)
+        );
 
-        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+        assertEquals("object not found: " + OBJECT_KEY, error.getMessage());
+    }
+
+    /**
+     * 验证流式读取失败时控制器会包装为存储操作异常。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-19
+     */
+    @Test
+    void shouldWrapStreamFailureAsStorageOperationException() {
+        StoreObjectController controller = new StoreObjectController(new BrokenStreamStorageClient());
+
+        StorageOperationException error = assertThrows(
+            StorageOperationException.class,
+            () -> controller.getObject(PROFILE_ID, OBJECT_KEY, null)
+        );
+
+        assertEquals("failed to stream object content: " + OBJECT_KEY, error.getMessage());
     }
 
     /**
@@ -446,6 +469,54 @@ class StoreObjectControllerTest {
         @Override
         public StoredObject get(String profileId, GetObjectRequest request) {
             throw new StorageNotFoundException("object not found: " + request.objectKey());
+        }
+
+        /**
+         * stat 阶段即返回缺失对象异常，确保控制器不再自行吞掉 404。
+         *
+         * @param profileId profile 标识
+         * @param request 元数据请求
+         * @return 不返回
+         * @author lvdaxianerplus
+         * @date 2026-05-19
+         */
+        @Override
+        public ObjectMetadata stat(String profileId, StatObjectRequest request) {
+            throw new StorageNotFoundException("object not found: " + request.objectKey());
+        }
+    }
+
+    /**
+     * 固定返回损坏输入流的测试客户端。
+     *
+     * @author lvdaxianerplus
+     * @date 2026-05-19
+     */
+    private static final class BrokenStreamStorageClient extends StubStorageClient {
+
+        /**
+         * 返回会在读取时抛出 IO 异常的对象流。
+         *
+         * @param profileId profile 标识
+         * @param request 读取请求
+         * @return 损坏对象
+         * @author lvdaxianerplus
+         * @date 2026-05-19
+         */
+        @Override
+        public StoredObject get(String profileId, GetObjectRequest request) {
+            return new StoredObject(
+                request.objectKey(),
+                new java.io.InputStream() {
+                    @Override
+                    public int read() throws java.io.IOException {
+                        throw new java.io.IOException("broken stream");
+                    }
+                },
+                1L,
+                "text/plain",
+                Map.of("source", "demo")
+            );
         }
     }
 }
